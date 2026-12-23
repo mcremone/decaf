@@ -76,46 +76,20 @@ class AnalysisProcessor(processor.ProcessorABC):
             '2018': 0.05
         }
 
+        # Trigger paths follow the Run 3 mono-jet analysis (NPS-25-008, AN-2023/206,
+        # Table "HLT paths and the associated L1 seeds", 2022-2023 data).
+        # All paths are present in 2024 NanoAODv15 (checked in Run2024F).
         self._met_triggers = {
-            '2016postVFP': [
-                'PFMETNoMu90_PFMHTNoMu90_IDTight',
-                'PFMETNoMu100_PFMHTNoMu100_IDTight',
-                'PFMETNoMu110_PFMHTNoMu110_IDTight',
-                'PFMETNoMu120_PFMHTNoMu120_IDTight'
-            ],
-            '2016preVFP': [
-                'PFMETNoMu90_PFMHTNoMu90_IDTight',
-                'PFMETNoMu100_PFMHTNoMu100_IDTight',
-                'PFMETNoMu110_PFMHTNoMu110_IDTight',
-                'PFMETNoMu120_PFMHTNoMu120_IDTight'
-            ],
-            '2017': [
-                'PFMETNoMu120_PFMHTNoMu120_IDTight_PFHT60',
-                'PFMETNoMu120_PFMHTNoMu120_IDTight'
-            ],
-            '2018': [
-                'PFMETNoMu120_PFMHTNoMu120_IDTight_PFHT60',
-                'PFMETNoMu120_PFMHTNoMu120_IDTight'
+            # JetMET primary dataset
+            '2024': [
+                'PFMETNoMu120_PFMHTNoMu120_IDTight',
+                'PFMETNoMu120_PFMHTNoMu120_IDTight_PFHT60'
             ]
         }
 
-        self._singleelectron_triggers = { 
-            #Triggers from: https://github.com/rishabhCMS/decaf/blob/new_coffea/analysis/processors/leptonic_new_coffea.py
-            #Trigger efficiency SFs from there as well
-            '2016postVFP': [
-                'Ele27_WPTight_Gsf',
-                'Ele105_CaloIdVT_GsfTrkIdT'
-            ],
-            '2016preVFP': [
-                'Ele27_WPTight_Gsf',
-                'Ele105_CaloIdVT_GsfTrkIdT'
-            ],
-            '2017': [
-                'Ele35_WPTight_Gsf',
-                'Ele115_CaloIdVT_GsfTrkIdT',
-                'Photon200'
-            ],
-            '2018': [
+        self._singleelectron_triggers = {
+            # EGamma primary dataset
+            '2024': [
                 'Ele32_WPTight_Gsf',
                 'Ele115_CaloIdVT_GsfTrkIdT',
                 'Photon200'

@@ -23,7 +23,7 @@ def scale(filename):
     for key in hists.keys():
         if key=='sumw': continue
         for dataset in hists[key].keys():
-            if 'MET' in dataset or 'SingleMuon' in dataset or 'SingleElectron' in dataset or 'SinglePhoton' in dataset or 'EGamma' in dataset or 'BTagMu' in dataset: continue
+            if 'JetMET' in dataset or 'SingleMuon' in dataset or 'SingleElectron' in dataset or 'SinglePhoton' in dataset or 'EGamma' in dataset or 'BTagMu' in dataset: continue
             hists[key][dataset] *= 1/scale[dataset]
     print('Histograms scaled')
 
@@ -64,7 +64,7 @@ def scale(filename):
     bkg_map["G+jetsLO"] = ["lo--GJets"]
     bkg_map["G+jetsNNLO"] = ["nnlo--GJets"]
     bkg_map["QCD"] = ["QCD"]
-    data_map["MET"] = ["MET"]
+    data_map["JetMET"] = ["JetMET"]
     data_map["SingleElectron"] = ["SingleElectron"]
     data_map["SinglePhoton"] = ["SinglePhoton"]
     data_map["EGamma"] = ["EGamma"]

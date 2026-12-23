@@ -75,7 +75,7 @@ def remap_histograms(hists):
     bkg_map["Z+LF"] = ("Z+LF",)
     bkg_map["G+jets"] = ("G+*",)
     bkg_map["QCD"] = ("QCD*",)
-    data_map["MET"] = ("MET",)
+    data_map["JetMET"] = ("JetMET",)
     data_map["SingleElectron"] = ("SingleElectron",)
     data_map["SinglePhoton"] = ("SinglePhoton",)
     data_map["EGamma"] = ("EGamma",)
@@ -321,7 +321,7 @@ def model(year, mass, recoil, category):
     if category == 'pass' and options.fakedata:
         dataTemplate = template(data, "FakeData", "data", recoil, "sr", category, mass)
     else:
-        dataTemplate = template(data, "MET", "data", recoil, "sr", category, mass)
+        dataTemplate = template(data, "JetMET", "data", recoil, "sr", category, mass)
     sr.setObservation(dataTemplate)
 
     ###
@@ -524,7 +524,7 @@ def model(year, mass, recoil, category):
     # Add data distribution to the channel
     ###
 
-    dataTemplate = template(data, "MET", "data", recoil, "wmcr", category, mass)
+    dataTemplate = template(data, "JetMET", "data", recoil, "wmcr", category, mass)
     wmcr.setObservation(dataTemplate)
 
     
@@ -920,7 +920,7 @@ def model(year, mass, recoil, category):
     # Add data distribution to the channel
     ###
 
-    dataTemplate = template(data, "MET", "data", recoil, "tmcr", category, mass)
+    dataTemplate = template(data, "JetMET", "data", recoil, "tmcr", category, mass)
     tmcr.setObservation(dataTemplate)
     
     ###

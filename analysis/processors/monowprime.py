@@ -60,20 +60,21 @@ class AnalysisProcessor(processor.ProcessorABC):
         self._systematics = True
         self._skipJER = False
 
+        # Substrings matched against the dataset name (13.6 TeV naming, see data/process.py).
+        # No signal sample is listed yet.
+        mc = ('Zto2Nu','WtoLNu','DYto2L','TTto','TQbar','TbarQ','TWminus','TbarWplus','WW','WZ','ZZ','QCD')
         self._samples = {
-            'sr':('Z1Jets','Z2Jets','WJets','DY','TT','ST','WW','WZ','ZZ','QCD','HToBB','HTobb','MET','TPhiTo2Chi'),
-            'wmcr':('WJets','DY','TT','ST','WW','WZ','ZZ','QCD','HToBB','HTobb','MET'),
-            'tmcr':('WJets','DY','TT','ST','WW','WZ','ZZ','QCD','HToBB','HTobb','MET'),
-            'wecr':('WJets','DY','TT','ST','WW','WZ','ZZ','QCD','HToBB','HTobb','SingleElectron','EGamma'),
-            'tecr':('WJets','DY','TT','ST','WW','WZ','ZZ','QCD','HToBB','HTobb','SingleElectron','EGamma'),
-            'qcdcr':('Z1Jets','Z2Jets','WJets','TT','ST','WW','WZ','ZZ','QCD','MET'),
+            'sr':    mc + ('JetMET',),
+            'wmcr':  mc + ('JetMET',),
+            'tmcr':  mc + ('JetMET',),
+            'wecr':  mc + ('EGamma',),
+            'tecr':  mc + ('EGamma',),
+            'qcdcr': mc + ('JetMET',),
         }
         
         self._TvsQCDwp = {
-            '2016preVFP': 0.05,
-            '2016postVFP': 0.05,
-            '2017': 0.05,
-            '2018': 0.05
+            # PLACEHOLDER: no GloParT top-tagging working point is released for 2024 yet.
+            '2024': 0.5
         }
 
         # Trigger paths follow the Run 3 mono-jet analysis (NPS-25-008, AN-2023/206,
@@ -106,7 +107,7 @@ class AnalysisProcessor(processor.ProcessorABC):
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.StrCategory([], name='systematic', growth=True),
                 hist.axis.Variable([250,310,370,470,590,840,1020,1250,3000], name='recoil', label=r'$U$ [GeV]'),
-                hist.axis.Variable([40,50,60,70,80,90,100,110,120,130,150,160,180,200,220,240,300], name='fjmass', label=r'AK15 Jet $m_{sd}$'),
+                hist.axis.Variable([40,50,60,70,80,90,100,110,120,130,150,160,180,200,220,240,300], name='fjmass', label=r'AK8 Jet $m_{sd}$'),
                 hist.axis.Variable([0, self._TvsQCDwp[self._year], 1], name='TvsQCD', label='TvsQCD', flow=False),
                 storage=hist.storage.Weight(),
             ),
@@ -123,7 +124,7 @@ class AnalysisProcessor(processor.ProcessorABC):
             ),
             'minDphirecoil': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
-                hist.axis.Regular(30,0,3.5, name='minDphirecoil', label='Min dPhi(Recoil,AK15s)'),
+                hist.axis.Regular(30,0,3.5, name='minDphirecoil', label='Min dPhi(Recoil,AK8s)'),
                 hist.axis.Variable([0, self._TvsQCDwp[self._year], 1], name='TvsQCD', label='TvsQCD', flow=False),
                 storage=hist.storage.Weight(),
             ),
@@ -153,7 +154,7 @@ class AnalysisProcessor(processor.ProcessorABC):
             ),
             'minDphimet': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
-                hist.axis.Regular(30,0,3.5, name='minDphimet', label='Min dPhi(MET,AK15s)'),
+                hist.axis.Regular(30,0,3.5, name='minDphimet', label='Min dPhi(MET,AK8s)'),
                 hist.axis.Variable([0, self._TvsQCDwp[self._year], 1], name='TvsQCD', label='TvsQCD', flow=False),
                 storage=hist.storage.Weight(),
             ),
@@ -177,19 +178,19 @@ class AnalysisProcessor(processor.ProcessorABC):
             ),
             'fj1pt': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
-                hist.axis.Regular(30,160.,1250., name='fj1pt', label='AK15 Leading SoftDrop Jet Pt'),
+                hist.axis.Regular(30,160.,1250., name='fj1pt', label='AK8 Leading SoftDrop Jet Pt'),
                 hist.axis.Variable([0, self._TvsQCDwp[self._year], 1], name='TvsQCD', label='TvsQCD', flow=False),
                 storage=hist.storage.Weight(),
             ),
             'fj1eta': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
-                hist.axis.Regular(35,-3.5,3.5, name='fj1eta', label='AK15 Leading SoftDrop Jet Eta'),
+                hist.axis.Regular(35,-3.5,3.5, name='fj1eta', label='AK8 Leading SoftDrop Jet Eta'),
                 hist.axis.Variable([0, self._TvsQCDwp[self._year], 1], name='TvsQCD', label='TvsQCD', flow=False),
                 storage=hist.storage.Weight(),
             ),
             'fj1phi': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
-                hist.axis.Regular(35,-3.5,3.5, name='fj1phi', label='AK15 Leading SoftDrop Jet Phi'),
+                hist.axis.Regular(35,-3.5,3.5, name='fj1phi', label='AK8 Leading SoftDrop Jet Phi'),
                 hist.axis.Variable([0, self._TvsQCDwp[self._year], 1], name='TvsQCD', label='TvsQCD', flow=False),
                 storage=hist.storage.Weight(),
             ),
@@ -199,15 +200,15 @@ class AnalysisProcessor(processor.ProcessorABC):
                 hist.axis.Variable([0, self._TvsQCDwp[self._year], 1], name='TvsQCD', label='TvsQCD', flow=False),
                 storage=hist.storage.Weight(),
             ),
-            'ndflvL': hist.Hist(
+            'nbtagL': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
-                hist.axis.IntCategory([0, 1, 2, 3, 4, 5, 6], name='ndflvL', label='AK4 Number of deepFlavor Loose Jets'),
+                hist.axis.IntCategory([0, 1, 2, 3, 4, 5, 6], name='nbtagL', label='AK4 Number of UParT Loose b-tagged Jets'),
                 hist.axis.Variable([0, self._TvsQCDwp[self._year], 1], name='TvsQCD', label='TvsQCD', flow=False),
                 storage=hist.storage.Weight(),
             ),
             'nfjclean': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
-                hist.axis.IntCategory([0, 1, 2, 3, 4], name='nfjclean', label='AK15 Number of Cleaned Jets'),
+                hist.axis.IntCategory([0, 1, 2, 3, 4], name='nfjclean', label='AK8 Number of Cleaned Jets'),
                 hist.axis.Variable([0, self._TvsQCDwp[self._year], 1], name='TvsQCD', label='TvsQCD', flow=False),
                 storage=hist.storage.Weight(),
             ),
@@ -262,22 +263,22 @@ class AnalysisProcessor(processor.ProcessorABC):
             return jets
         
         jets = jet_factory[thekey].build(add_jec_variables(events.Jet, events.fixedGridRhoFastjetAll), jec_cache)
-        #fatjets = fatjet_factory[thekey].build(add_jec_variables(events.AK15PFPuppiJet, events.fixedGridRhoFastjetAll), jec_cache)
-        subjets = subjet_factory[thekey].build(add_jec_variables(events.AK15PFPuppiSubJet, events.fixedGridRhoFastjetAll), jec_cache)
-        met = met_factory.build(events.MET, jets, {})
+        #fatjets = fatjet_factory[thekey].build(add_jec_variables(events.FatJet, events.fixedGridRhoFastjetAll), jec_cache)
+        subjets = subjet_factory[thekey].build(add_jec_variables(events.SubJet, events.fixedGridRhoFastjetAll), jec_cache)
+        met = met_factory.build(events.PuppiMET, jets, {})
 
-        shifts = [({"Jet": jets, "AK15PFPuppiSubJet": subjets, "MET": met}, None)]
+        shifts = [({"Jet": jets, "SubJet": subjets, "PuppiMET": met}, None)]
         if self._systematics:
             shifts.extend([
-                ({"Jet": jets.JES_jes.up, "AK15PFPuppiSubJet": subjets.JES_jes.up, "MET": met.JES_jes.up}, "JESUp"),
-                ({"Jet": jets.JES_jes.down, "AK15PFPuppiSubJet": subjets.JES_jes.down, "MET": met.JES_jes.down}, "JESDown"),
-                ({"Jet": jets, "AK15PFPuppiSubJet": subjets, "MET": met.MET_UnclusteredEnergy.up}, "UESUp"),
-                ({"Jet": jets, "AK15PFPuppiSubJet": subjets, "MET": met.MET_UnclusteredEnergy.down}, "UESDown"),
+                ({"Jet": jets.JES_jes.up, "SubJet": subjets.JES_jes.up, "PuppiMET": met.JES_jes.up}, "JESUp"),
+                ({"Jet": jets.JES_jes.down, "SubJet": subjets.JES_jes.down, "PuppiMET": met.JES_jes.down}, "JESDown"),
+                ({"Jet": jets, "SubJet": subjets, "PuppiMET": met.MET_UnclusteredEnergy.up}, "UESUp"),
+                ({"Jet": jets, "SubJet": subjets, "PuppiMET": met.MET_UnclusteredEnergy.down}, "UESDown"),
             ])
             if not self._skipJER:
                 shifts.extend([
-                    ({"Jet": jets.JER.up, "AK15PFPuppiSubJet": subjets.JER.up, "MET": met.JER.up}, "JERUp"),
-                    ({"Jet": jets.JER.down, "AK15PFPuppiSubJet": subjets.JER.down, "MET": met.JER.down}, "JERDown"),
+                    ({"Jet": jets.JER.up, "SubJet": subjets.JER.up, "PuppiMET": met.JER.up}, "JERUp"),
+                    ({"Jet": jets.JER.down, "SubJet": subjets.JER.down, "PuppiMET": met.JER.down}, "JERDown"),
                 ])
         return processor.accumulate(self.process_shift(update(events, collections), name) for collections, name in shifts)
 
@@ -328,11 +329,10 @@ class AnalysisProcessor(processor.ProcessorABC):
         isLoosePhoton   = self._ids['isLoosePhoton']   
         isTightPhoton   = self._ids['isTightPhoton']   
         isGoodAK4       = self._ids['isGoodAK4']       
-        isGoodAK15    = self._ids['isGoodAK15']    
+        isGoodAK8       = self._ids['isGoodAK8']       
         isHEMJet        = self._ids['isHEMJet']        
         
-        deepflavWPs = self._common['btagWPs']['deepflav'][self._year]
-        deepcsvWPs = self._common['btagWPs']['deepcsv'][self._year]
+        btagWPs = self._common['btagWPs']['upartak4'][self._year]
 
         ###
         #Initialize global quantities (MET ecc.)
@@ -341,7 +341,7 @@ class AnalysisProcessor(processor.ProcessorABC):
         npv = events.PV.npvsGood
         run = events.run
         calomet = events.CaloMET
-        met = events.MET
+        met = events.PuppiMET
         met['pt'] , met['phi'] = get_met_xy_correction(self._year, npv, run, met.pt, met.phi, isData)
 
         ###
@@ -467,16 +467,15 @@ class AnalysisProcessor(processor.ProcessorABC):
         pho_ntot=ak.num(pho, axis=1)
         pho_nloose=ak.num(pho_loose, axis=1)
 
-        fj = events.AK15PFPuppiJet
-        fj['pt'] = fj.subjets.sum().pt
+        fj = events.FatJet
         fj['msd_corr'] = get_msd_corr(fj)
         fj['isclean'] = (
-            ak.all(fj.metric_table(mu_loose) > 1.5, axis=2)
-            & ak.all(fj.metric_table(e_loose) > 1.5, axis=2)
-            & ak.all(fj.metric_table(tau_loose) > 1.5, axis=2)
-            & ak.all(fj.metric_table(pho_loose) > 1.5, axis=2)
+            ak.all(fj.metric_table(mu_loose) > 0.8, axis=2)
+            & ak.all(fj.metric_table(e_loose) > 0.8, axis=2)
+            & ak.all(fj.metric_table(tau_loose) > 0.8, axis=2)
+            & ak.all(fj.metric_table(pho_loose) > 0.8, axis=2)
         )
-        fj['isgood'] = isGoodAK15(fj)
+        fj['isgood'] = isGoodAK8(fj)
         fj['T'] = ak.zip(
             {
                 "r": fj.pt,
@@ -485,8 +484,10 @@ class AnalysisProcessor(processor.ProcessorABC):
             with_name="PolarTwoVector",
             behavior=vector.behavior,
         )
-        probQCD=fj.particleNetAK15_QCDbb+fj.particleNetAK15_QCDcc+fj.particleNetAK15_QCDb+fj.particleNetAK15_QCDc+fj.particleNetAK15_QCDothers
-        probT=fj.particleNetAK15_Tbqq+fj.particleNetAK15_Tbcq
+        # Mass-decorrelated GloParT top discriminant recommended by JME:
+        # https://cms-jme-jmar.docs.cern.ch/recommendations/boosted-object-tagging/
+        probQCD=fj.globalParT3_QCD
+        probT=fj.globalParT3_TopbWqq+fj.globalParT3_TopbWq
         fj['TvsQCD'] = probT/(probT+probQCD)
         fj_good = fj[fj.isgood]
         fj_clean = fj_good[fj_good.isclean]
@@ -504,9 +505,8 @@ class AnalysisProcessor(processor.ProcessorABC):
             & ak.all(j.metric_table(tau_loose) > 0.4, axis=2)
             & ak.all(j.metric_table(pho_loose) > 0.4, axis=2)
         )
-        j['isiso'] = ak.all(j.metric_table(leading_fj) > 1.5, axis=2)
-        j['isdcsvL'] = (j.btagDeepB>deepcsvWPs['loose'])
-        j['isdflvL'] = (j.btagDeepFlavB>deepflavWPs['loose'])
+        j['isiso'] = ak.all(j.metric_table(leading_fj) > 0.8, axis=2)
+        j['isbtagL'] = (j.btagUParTAK4B>btagWPs['loose'])
         
         j['T'] = ak.zip(
             {
@@ -519,15 +519,13 @@ class AnalysisProcessor(processor.ProcessorABC):
         j_good = j[j.isgood]
         j_clean = j_good[j_good.isclean]
         j_iso = j_clean[j_clean.isiso]
-        j_dcsvL = j_iso[j_iso.isdcsvL]
-        j_dflvL = j_iso[j_iso.isdflvL]
+        j_btagL = j_iso[j_iso.isbtagL]
         j_HEM = j[j.isHEM]
         j_ntot=ak.num(j, axis=1)
         j_ngood=ak.num(j_good, axis=1)
         j_nclean=ak.num(j_clean, axis=1)
         j_niso=ak.num(j_iso, axis=1)
-        j_ndcsvL=ak.num(j_dcsvL, axis=1)
-        j_ndflvL=ak.num(j_dflvL, axis=1)
+        j_nbtagL=ak.num(j_btagL, axis=1)
         j_nHEM = ak.num(j_HEM, axis=1)
         leading_j = ak.firsts(j_clean)
 
@@ -675,11 +673,11 @@ class AnalysisProcessor(processor.ProcessorABC):
             btagSFlight_correlatedUp, \
             btagSFlight_correlatedDown, \
             btagSFlight_uncorrelatedUp, \
-            btagSFlight_uncorrelatedDown  = get_btag_weight('deepflav',self._year,'loose').btag_weight(
+            btagSFlight_uncorrelatedDown  = get_btag_weight('upartak4',self._year,'loose').btag_weight(
                 j_iso.pt,
                 j_iso.eta,
                 j_iso.hadronFlavour,
-                j_iso.isdflvL
+                j_iso.isbtagL
             )
 
             if hasattr(events, "L1PreFiringWeight"): 
@@ -751,8 +749,8 @@ class AnalysisProcessor(processor.ProcessorABC):
         selection.add('isoneM', (e_nloose==0)&(mu_ntight==1)&(mu_nloose==1)&(tau_nloose==0)&(pho_nloose==0))
         selection.add('isoneE', (e_ntight==1)&(e_nloose==1)&(mu_nloose==0)&(tau_nloose==0)&(pho_nloose==0))
         #selection.add('leading_e_pt',(leading_e.pt>40))
-        selection.add('noextrab', (j_ndflvL==0))
-        selection.add('extrab', (j_ndflvL>0))
+        selection.add('noextrab', (j_nbtagL==0))
+        selection.add('extrab', (j_nbtagL>0))
         selection.add('fatjet', (fj_nclean>0))
         selection.add('noHEMj', noHEMj)
         selection.add('noHEMmet', noHEMmet)
@@ -811,7 +809,7 @@ class AnalysisProcessor(processor.ProcessorABC):
                     'fj1eta':                 leading_fj.eta,
                     'fj1phi':                 leading_fj.phi,
                     'njets':                  j_nclean,
-                    'ndflvL':                 j_ndflvL,
+                    'nbtagL':                 j_nbtagL,
                     'nfjclean':               fj_nclean,
                 }
                 if region in mT:

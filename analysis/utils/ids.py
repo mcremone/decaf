@@ -188,17 +188,56 @@ def isGoodAK15(fj):
 ######
 
 
+def passJetID(jets, key, year='2024'):
+    """
+    Jet ID for NanoAODv15, where Jet_jetId and FatJet_jetId are no longer stored.
+    Evaluated from the JME correctionlib file, as recommended in
+    https://cms-jme-jmar.docs.cern.ch/recommendations/jet-identification/
+    key: AK4PUPPI_Tight, AK4PUPPI_TightLeptonVeto, AK8PUPPI_Tight, AK8PUPPI_TightLeptonVeto
+    """
+    import awkward as ak
+    import numpy as np
+    import correctionlib
+
+    files = {
+        '2024': '/cvmfs/cms-griddata.cern.ch/cat/metadata/JME/Run3-24CDEReprocessingFGHIPrompt-Summer24-NanoAODv15/latest/jetid.json.gz',
+    }
+    jet_id = correctionlib.CorrectionSet.from_file(files[year])[key]
+
+    counts = ak.num(jets, axis=1)
+    def flat(x, dtype):
+        return np.asarray(ak.flatten(x, axis=1)).astype(dtype)
+    variables = {
+        "eta": flat(jets.eta, np.float64),
+        "chHEF": flat(jets.chHEF, np.float64),
+        "neHEF": flat(jets.neHEF, np.float64),
+        "chEmEF": flat(jets.chEmEF, np.float64),
+        "neEmEF": flat(jets.neEmEF, np.float64),
+        "muEF": flat(jets.muEF, np.float64),
+        "chMultiplicity": flat(jets.chMultiplicity, np.float64),
+        "neMultiplicity": flat(jets.neMultiplicity, np.float64),
+        "multiplicity": flat(jets.chMultiplicity, np.float64) + flat(jets.neMultiplicity, np.float64),
+    }
+    passed = jet_id.evaluate(*(variables[input_.name] for input_ in jet_id.inputs))
+    return ak.unflatten(np.asarray(passed) > 0.5, counts)
+
+
+def isGoodAK8(fj, year='2024'):
+
+    # Object-level threshold only; the 450 GeV requirement of the boosted
+    # category belongs to the event selection.
+    mask = (fj.pt > 200) & (abs(fj.eta) < 2.4) & passJetID(fj, 'AK8PUPPI_Tight', year)
+
+    return mask
+
+
 def isGoodAK4(j, year):
 
-    puId_value = 4
-    if '2016' in year:
-        puId_value =1
-    
+    # NanoAODv15: AK4 jets are PUPPI jets, so no pileup jet ID is applied.
     mask = (
-        (j.pt > 30) 
-        & (abs(j.eta) < 2.4) 
-        & ((j.jetId & 2) == 2)
-        & ((j.pt >= 50) | ((j.puId & puId_value) == puId_value))
+        (j.pt > 30)
+        & (abs(j.eta) < 2.4)
+        & passJetID(j, 'AK4PUPPI_Tight', year)
         )
 
     return mask
@@ -242,6 +281,8 @@ ids["isTightPhoton"] = isTightPhoton
 ids["isGoodAK4"] = isGoodAK4
 ids["isSoftAK4"] = isSoftAK4
 ids["isGoodAK15"] = isGoodAK15
+ids["isGoodAK8"] = isGoodAK8
+ids["passJetID"] = passJetID
 ids["isHEMJet"] = isHEMJet
 path = "decaf/analysis/data/" if "srv" in os.getcwd() else "data/"   ### to make it run with coffea4bees
 save(ids, f"{path}/ids.coffea")

@@ -17,10 +17,10 @@ before macros/list.py can find the files.
 
 processes =    {
 
-    # data (2024: JetMET0/JetMET1, EGamma0/EGamma1, Muon0/Muon1)
+    # data (2024: JetMET0/JetMET1, EGamma0/EGamma1)
+    # The muon control regions use JetMET: the pTmiss triggers are computed without muons.
     'JetMET':('JetMET','Data',1),
     'EGamma':('EGamma','Data',1),
-    'Muon':('Muon','Data',1),
 
     # Z->nunu, NLO, binned in pT(nunu)
     'Zto2Nu-2Jets_PTNuNu-100_TuneCP5_13p6TeV_amcatnloFXFX-pythia8' :('Zto2Nu-2Jets_PTNuNu-100', 'MC', 209.0),

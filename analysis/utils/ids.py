@@ -5,9 +5,13 @@ import os
 
 ######
 ## Electron
-## Electron_cutBased Int_t cut-based ID Fall17 V2
+## Electron_cutBased in NanoAODv15: cut-based ID RunIII Winter22 V1
 ## (0:fail, 1:veto, 2:loose, 3:medium, 4:tight)
-## https://twiki.cern.ch/twiki/bin/view/CMS/CutBasedElectronIdentificationRun2
+## https://egammapog.docs.cern.ch/Run3/Run3_ElecutBasedID/
+## https://twiki.cern.ch/twiki/bin/view/CMS/CutBasedElectronIdentificationRun3
+## The impact parameter cuts are not part of the ID. EGM recommends the baseline
+## values used below (barrel: d0 < 0.05, dz < 0.10; endcap: d0 < 0.10, dz < 0.20)
+## and notes that the ID scale factors do not include them.
 ######
 
 
@@ -53,10 +57,11 @@ def isTightElectron(e):
 
 #######
 ## Muon
-## Muon ID WPs:
-## https://twiki.cern.ch/twiki/bin/view/CMS/SWGuideMuonIdRun2#Muon_selectors_Since_9_4_X
-## Muon isolation WPs:
-## https://twiki.cern.ch/twiki/bin/view/CMS/SWGuideMuonSelection#Muon_Isolation
+## ID and isolation working points (unchanged between Run 2 UL and Run 3):
+## https://muon-wiki.docs.cern.ch/guidelines/recommendations/
+## PF isolation (dR = 0.4, delta-beta corrected): Loose < 0.25, Tight < 0.15.
+## The tight ID loses efficiency above pT ~ 200 GeV, where MUO recommends the
+## high-pT ID instead.
 #######
 
 
@@ -83,51 +88,49 @@ def isSoftMuon(mu):
 
 ######
 ## Tau
-## https://twiki.cern.ch/twiki/bin/viewauth/CMS/TauIDRecommendationForRun2
-## The decayModeFindingNewDMs: recommended for use with DeepTauv2p1, where decay
-## modes 5 and 6 should be explicitly rejected.
-## This should already be applied in NanoAOD.
+## https://tau-wiki.docs.cern.ch/Corrections/
+## https://twiki.cern.ch/twiki/bin/viewauth/CMS/TauIDRecommendationForRun3
+## Recommended: DeepTau2018v2p5, pT > 20 GeV, |eta| < 2.5, |dz| < 0.2,
+## decayModeFindingNewDMs with decay modes 5 and 6 rejected.
 ##
-## Tau_idDeepTau2017v2p1VSe ID working points (bitmask):
-## 1 = VVVLoose, 2 = VVLoose, 4 = VLoose, 8 = Loose,
-## 16 = Medium, 32 = Tight, 64 = VTight, 128 = VVTight
+## From 2024 the NanoAOD Tau collection is the unified one (HPS taus plus taus
+## seeded by CHS and PUPPI jets), so decayModeFindingNewDMs is no longer
+## guaranteed by the NanoAOD preselection and is required here.
 ##
-## Tau_idDeepTau2017v2p1VSjet ID working points (bitmask):
-## 1 = VVVLoose, 2 = VVLoose, 4 = VLoose, 8 = Loose,
-## 16 = Medium, 32 = Tight, 64 = VTight, 128 = VVTight
-##
-## Tau_idDeepTau2017v2p1VSmu ID working points (bitmask):
-## 1 = VLoose, 2 = Loose, 4 = Medium, 8 = Tight
+## In NanoAODv15 the working points are stored as counters, not bit masks:
+## Tau_idDeepTau2018v2p5VSjet and Tau_idDeepTau2018v2p5VSe:
+## 1 = VVVLoose, 2 = VVLoose, 3 = VLoose, 4 = Loose,
+## 5 = Medium, 6 = Tight, 7 = VTight, 8 = VVTight
+## Tau_idDeepTau2018v2p5VSmu:
+## 1 = VLoose, 2 = Loose, 3 = Medium, 4 = Tight
 ######
 
 
 def isLooseTau(tau):
-    
-    try:
-        decayModeDMs=tau.decayModeFindingNewDMs
-    except:
-        decayModeDMs=~np.isnan(ak.ones_like(tau.pt))
 
     mask = (
         (tau.pt > 20)
-        & (abs(tau.eta) < 2.3)
-        #& ~(tau.decayMode == 5)
-        #& ~(tau.decayMode == 6)
-        & decayModeDMs
-        #& ((tau.idDeepTau2017v2p1VSe & 16) == 16)
-        & ((tau.idDeepTau2017v2p1VSjet & 4) == 4)
-        #& ((tau.idDeepTau2017v2p1VSmu & 2) == 2)
+        & (abs(tau.eta) < 2.5)
+        & (abs(tau.dz) < 0.2)
+        & tau.idDecayModeNewDMs
+        & ~(tau.decayMode == 5)
+        & ~(tau.decayMode == 6)
+        #& (tau.idDeepTau2018v2p5VSe >= 2)
+        & (tau.idDeepTau2018v2p5VSjet >= 3)
+        #& (tau.idDeepTau2018v2p5VSmu >= 1)
     )
-    
+
     return mask
 
 
 ######
 ## Photon
-## https://twiki.cern.ch/twiki/bin/view/CMS/CutBasedPhotonIdentificationRun2
-## Photon_cutBased Int_t cut-based ID bitmap, Fall17V2,
+## https://egammapog.docs.cern.ch/Run3/Run3_phoCutBasedID/
+## Photon_cutBased in NanoAODv15: cut-based ID RunIII Winter22 V1
 ## (0:fail, 1:loose, 2:medium, 3:tight)
 ## Note: Photon IDs are integers, not bit masks
+## EGM asks for dedicated efficiency and scale factor studies when the
+## standard ID is used for photons with pT > 200 GeV.
 ######
 
 

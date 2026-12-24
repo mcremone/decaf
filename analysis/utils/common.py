@@ -2,10 +2,6 @@ from coffea.util import save
 import numpy as np
 import os
 
-def match(a, b, val):
-    combinations = a.cross(b, nested=True)
-    return (combinations.i0.delta_r(combinations.i1)<val).any()
-
 def sigmoid(x,a,b,c,d):
     """
     Sigmoid function for trigger turn-on fits.
@@ -103,7 +99,6 @@ btagWPs = {
 }
     
 common = {}
-common['match'] = match
 common['sigmoid'] = sigmoid
 common['passJetVetoMap'] = passJetVetoMap
 common['passPileupJetID'] = passPileupJetID

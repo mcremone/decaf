@@ -738,8 +738,6 @@ class AnalysisProcessor(processor.ProcessorABC):
         selection.add('singleelectron_triggers', triggers)
 
 
-        noHEMmet = np.ones(len(events), dtype='bool')
-        if self._year=='2018': noHEMmet = (met.pt>470)|(met.phi>-0.62)|(met.phi<-1.62)
 
         selection.add('iszeroL', (e_nloose==0)&(mu_nloose==0)&(tau_nloose==0)&(pho_nloose==0))
         selection.add('isoneM', (e_nloose==0)&(mu_ntight==1)&(mu_nloose==1)&(tau_nloose==0)&(pho_nloose==0))
@@ -750,7 +748,6 @@ class AnalysisProcessor(processor.ProcessorABC):
         selection.add('fatjet', (fj_nclean>0))
         # Jet veto map: an event selection, to be evaluated on jets with the final energy corrections.
         selection.add('jetvetomap', passJetVetoMap(j, events.Muon, passJetID(j, 'AK4PUPPI_Tight', self._year), self._year))
-        selection.add('noHEMmet', noHEMmet)
         selection.add('met100',(met.pt>100))
         selection.add('msd40',(leading_fj.msd_corr>40))
         selection.add('recoil_qcdcr', (u['qcdcr'].r>250))
@@ -759,12 +756,12 @@ class AnalysisProcessor(processor.ProcessorABC):
         selection.add('calo_qcdcr', ((abs(calomet.pt - met.pt) / u['qcdcr'].r)<0.5))
 
         regions = {
-            'sr': ['msd40','fatjet','iszeroL','noextrab','met_filters','jetvetomap','met_triggers','noHEMmet'],
+            'sr': ['msd40','fatjet','iszeroL','noextrab','met_filters','jetvetomap','met_triggers'],
             'wmcr': ['msd40','isoneM','fatjet','noextrab','met_filters','jetvetomap','met_triggers'],
             'tmcr': ['msd40','isoneM','fatjet','extrab','met_filters','jetvetomap','met_triggers'],
             'wecr': ['msd40','isoneE','fatjet','noextrab','met_filters','jetvetomap','singleelectron_triggers','met100'],
             'tecr': ['msd40','isoneE','fatjet','extrab','met_filters','jetvetomap','singleelectron_triggers','met100'],
-            'qcdcr': ['recoil_qcdcr','mindphi_qcdcr','minDphi_qcdcr','calo_qcdcr','msd40','fatjet','iszeroL','noextrab','met_filters','jetvetomap','met_triggers','noHEMmet'],
+            'qcdcr': ['recoil_qcdcr','mindphi_qcdcr','minDphi_qcdcr','calo_qcdcr','msd40','fatjet','iszeroL','noextrab','met_filters','jetvetomap','met_triggers'],
         }
 
         def normalize(val, cut):

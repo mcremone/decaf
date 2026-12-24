@@ -7,7 +7,7 @@ import awkward as ak
 import numpy as np
 from coffea import lookup_tools, jetmet_tools, util
 from coffea.lookup_tools import extractor, dense_lookup
-from coffea.jetmet_tools import JECStack, CorrectedJetsFactory, CorrectedMETFactory
+from coffea.jetmet_tools import JECStack, CorrectedJetsFactory, CorrectedMETFactory, CorrectionLibJECStack
 
 import uproot
 from coffea.util import save, load
@@ -581,6 +581,72 @@ class BTagCorrector:
         np.nan_to_num(light_up_uncorrelated, nan=1.), \
         np.nan_to_num(light_down_uncorrelated, nan=1.)
 
+###
+# Jet energy scale and resolution (JME POG, correctionlib), through coffea's built-in tools.
+# Recommendations: https://cms-jme-jerc.docs.cern.ch/recommendations/
+# get_jec_stack returns the object to hand to coffea's CorrectedJetsFactory in the processor:
+#   stack = get_jec_stack(year, 'AK4PFPuppi', isData)
+#   name_map = stack.blank_name_map   # then fill in the names of the jet fields
+#   jets = CorrectedJetsFactory(name_map, stack).build(jets)
+# Data: energy scale only (run dependent). Simulation: energy scale, its uncertainty
+# sources, and the resolution smearing with its up/down variations.
+###
+
+jec_tag = {
+    '2024': 'Summer24Prompt24_V5',
+}
+jer_tag = {
+    '2024': 'Summer24Prompt24_JRV2',
+}
+jerc_file = {
+    'AK4PFPuppi': 'jet_jerc.json.gz',
+    'AK8PFPuppi': 'fatJet_jerc.json.gz',
+}
+
+class JERScaleFactor:
+    # The 2024 files store the resolution scale factor and its fractional uncertainty as
+    # two corrections (ScaleFactor, SFUncertainty), while coffea's own adapter expects a
+    # single correction with a nom/up/down input. This class returns what coffea needs:
+    # one row per jet with (nominal, up, down), where up/down = SF * (1 +/- SFUncertainty).
+    def __init__(self, filename, tag, jet_type):
+        evaluator = correctionlib.CorrectionSet.from_file(filename)
+        self._sf = evaluator[f'{tag}_MC_ScaleFactor_{jet_type}']
+        self._unc = evaluator[f'{tag}_MC_SFUncertainty_{jet_type}']
+        self.signature = [i.name for i in self._sf.inputs]
+
+    def getScaleFactor(self, **kwargs):
+        args = tuple(kwargs[name] for name in self.signature)
+        sf = self._sf.evaluate(*args)
+        unc = self._unc.evaluate(*args)
+        return ak.concatenate(
+            [sf[:, np.newaxis], (sf*(1+unc))[:, np.newaxis], (sf*(1-unc))[:, np.newaxis]],
+            axis=1,
+        )
+
+def get_jec_stack(year, jet_type='AK4PFPuppi', isData=False, unc_sources=('Total',)):
+    filename = pog_file('JME', year, jerc_file[jet_type])
+    stack = CorrectionLibJECStack.from_file(
+        filename,
+        jec_tag=jec_tag[year],
+        data_type='DATA' if isData else 'MC',
+        jet_type=jet_type,
+        jec_level='L1L2L3Res',
+        unc_sources=None if isData else list(unc_sources),
+        jer_tag=None if isData else jer_tag[year],
+    )
+    if isData:
+        return stack
+    return CorrectionLibJECStack(
+        jec=stack.jec,
+        junc=stack.junc,
+        jer=stack.jer,
+        jersf=JERScaleFactor(filename, jer_tag[year], jet_type),
+    )
+
+###
+# Run 2 jet energy corrections (text files). To be removed once the processors use get_jec_stack.
+###
+
 jec_name_map = {
     'JetPt': 'pt',
     'JetMass': 'mass',
@@ -845,6 +911,7 @@ corrections = {
     'get_ttbar_weight':         get_ttbar_weight,
     'get_msd_corr':             get_msd_corr,
     'get_btag_weight':          BTagCorrector,
+    'get_jec_stack':            get_jec_stack,
     'get_mu_rochester_sf':      get_mu_rochester_sf,
     'jet_factory':              jet_factory,
     'subjet_factory':           subjet_factory,

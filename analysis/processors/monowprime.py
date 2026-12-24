@@ -765,15 +765,19 @@ class AnalysisProcessor(processor.ProcessorABC):
             # Event weight from the BTV scale factors and the simulated efficiencies, for all the jets whose
             # b-tag decision is used (j_iso). b/c and light-flavour scale factors are varied separately.
             btag = get_btag_weight('upartak4',self._year,'medium')
-            btagSF = ak.to_numpy(btag.btag_weight(j_iso))
-            btagSFbc_correlatedUp        = ak.to_numpy(btag.btag_weight(j_iso, 'up_correlated', 'central'))
-            btagSFbc_correlatedDown      = ak.to_numpy(btag.btag_weight(j_iso, 'down_correlated', 'central'))
-            btagSFbc_uncorrelatedUp      = ak.to_numpy(btag.btag_weight(j_iso, 'up_uncorrelated', 'central'))
-            btagSFbc_uncorrelatedDown    = ak.to_numpy(btag.btag_weight(j_iso, 'down_uncorrelated', 'central'))
-            btagSFlight_correlatedUp     = ak.to_numpy(btag.btag_weight(j_iso, 'central', 'up_correlated'))
-            btagSFlight_correlatedDown   = ak.to_numpy(btag.btag_weight(j_iso, 'central', 'down_correlated'))
-            btagSFlight_uncorrelatedUp   = ak.to_numpy(btag.btag_weight(j_iso, 'central', 'up_uncorrelated'))
-            btagSFlight_uncorrelatedDown = ak.to_numpy(btag.btag_weight(j_iso, 'central', 'down_uncorrelated'))
+            def btag_weight(variation_heavy='central', variation_light='central'):
+                return ak.to_numpy(btag.compute_btag_event_weight_multi_wp(
+                    j_iso, btag.algo, btag.sf, btag.eff, [btag.wp], variation_heavy, variation_light
+                ))
+            btagSF = btag_weight()
+            btagSFbc_correlatedUp        = btag_weight('up_correlated', 'central')
+            btagSFbc_correlatedDown      = btag_weight('down_correlated', 'central')
+            btagSFbc_uncorrelatedUp      = btag_weight('up_uncorrelated', 'central')
+            btagSFbc_uncorrelatedDown    = btag_weight('down_uncorrelated', 'central')
+            btagSFlight_correlatedUp     = btag_weight('central', 'up_correlated')
+            btagSFlight_correlatedDown   = btag_weight('central', 'down_correlated')
+            btagSFlight_uncorrelatedUp   = btag_weight('central', 'up_uncorrelated')
+            btagSFlight_uncorrelatedDown = btag_weight('central', 'down_uncorrelated')
 
             if hasattr(events, "L1PreFiringWeight"): 
                 weights.add('prefiring', events.L1PreFiringWeight.Nom, events.L1PreFiringWeight.Up, events.L1PreFiringWeight.Dn)

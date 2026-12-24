@@ -8,7 +8,7 @@
 
 The two trigger files are correctionlib JSONs with three corrections each
 (`data_efficiency`, `mc_efficiency`, `sf`) and `central`/`up`/`down` variations.
-They are stored without whitespace; the content is identical to the source files.
+The numerical content is identical to the source files (checked by SHA-256 on transfer).
 
 - Electron trigger: Ele32_WPTight_Gsf OR Ele115_CaloIdVT_GsfTrkIdT OR Photon200,
   as a function of electron pT (40-1000 GeV) and eta. The barrel-endcap gap is set to 1.

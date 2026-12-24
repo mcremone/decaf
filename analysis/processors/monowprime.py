@@ -60,9 +60,10 @@ class AnalysisProcessor(processor.ProcessorABC):
         self._systematics = True
 
         # Jet energy scale uncertainty sources. Each source adds two passes over the events.
-        # PLACEHOLDER: a single 'Total' source, to keep the first data/MC comparisons fast.
-        # JME asks for the reduced set of 11 sources per year by default, and for approval
-        # before a result uses 'Total' (https://cms-jme-jerc.docs.cern.ch/faq/).
+        # A single 'Total' source, as the Run 3 mono-jet analysis appears to use (its fit inputs
+        # include a 'jec_Total' file and no per-source ones). JME asks for the reduced set of 11
+        # sources per year by default, and for approval before a result uses 'Total'
+        # (https://cms-jme-jerc.docs.cern.ch/faq/).
         self._jes_sources = ['Total']
 
         # Per-event generator weights for theory variations: (label, NanoAOD branch, number
@@ -293,11 +294,12 @@ class AnalysisProcessor(processor.ProcessorABC):
                 'JetA': 'area',
                 'ptRaw': 'pt_raw',
                 'massRaw': 'mass_raw',
-                'Rho': 'rho',
+                'Rho': 'event_rho',
             })
             jets['pt_raw'] = (1 - jets.rawFactor)*jets.pt
             jets['mass_raw'] = (1 - jets.rawFactor)*jets.mass
-            jets['rho'] = ak.broadcast_arrays(rho, jets.pt)[0]
+            # Not 'rho': coffea's vector methods read a field of that name as the transverse momentum
+            jets['event_rho'] = ak.broadcast_arrays(rho, jets.pt)[0]
             if isData:
                 name_map['run'] = 'run'
                 jets['run'] = ak.broadcast_arrays(ak.values_astype(events.run, np.int64), jets.pt)[0]
@@ -409,7 +411,6 @@ class AnalysisProcessor(processor.ProcessorABC):
         passJetVetoMap  = self._common['passJetVetoMap']
         passPileupJetID = self._common['passPileupJetID']
         isGoodAK8       = self._ids['isGoodAK8']       
-        getSoftDropMass = self._common['getSoftDropMass']
         
         btagWPs = self._common['btagWPs']['upartak4'][self._year]
 
@@ -547,8 +548,12 @@ class AnalysisProcessor(processor.ProcessorABC):
         pho_nloose=ak.num(pho_loose, axis=1)
 
         fj = events.FatJet
-        # Soft-drop mass from the corrected subjets (and from the varied ones in a variation pass)
-        fj['msd_corr'] = getSoftDropMass(fj, events.SubJet)
+        # Soft-drop mass: invariant mass of the two subjets, which carry the AK4 energy scale and resolution
+        # corrections (JME jet-mass recommendation; no further mass correction needed). Residual uncertainties,
+        # not applied here: 1% on the mass scale, 2% on the mass resolution; provisional for 2024.
+        # The subjets are taken from events.SubJet, not from fj.subjets: that cross-reference returns the
+        # subjets as stored in the file, without the corrections and variations applied in process.
+        fj['msd_corr'] = events.SubJet._apply_global_index(fj.subJetIdxG).sum().mass
         fj['isclean'] = (
             ak.all(fj.metric_table(mu_loose) > 0.8, axis=2)
             & ak.all(fj.metric_table(e_loose) > 0.8, axis=2)

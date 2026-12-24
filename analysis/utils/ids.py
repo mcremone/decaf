@@ -83,13 +83,6 @@ def isTightMuon(mu):
     return mask
 
 
-def isSoftMuon(mu):
-    
-    mask = (mu.pt > 5) & (abs(mu.eta) < 2.4) & mu.tightId & (mu.pfRelIso04_all > 0.15)
-    
-    return mask
-
-
 ######
 ## Tau
 ## https://tau-wiki.docs.cern.ch/Corrections/
@@ -151,20 +144,6 @@ def isLoosePhoton(pho):
     )
     
     return mask&(pho.electronVeto)
-
-
-######
-## Fatjet
-## https://twiki.cern.ch/twiki/bin/view/CMS/JetID13TeVUL
-## Tight working point including lepton veto (TightLepVeto)
-######
-
-
-def isGoodAK15(fj):
-    
-    mask = (fj.pt > 160) & (abs(fj.eta) < 2.4) & ((fj.jetId & 2) == 2)
-    
-    return mask
 
 
 ######
@@ -233,29 +212,15 @@ def isGoodAK4(j, year):
     return mask
 
 
-######
-## HEM
-######
-
-
-def isHEMJet(j):
-
-    mask = (j.pt > 30) & (j.eta > -3.0) & (j.eta < -1.3) & (j.phi > -1.57) & (j.phi < -0.87)
-    return mask
-
-
 ids = {}
 ids["isLooseElectron"] = isLooseElectron
 ids["isTightElectron"] = isTightElectron
 ids["isLooseMuon"] = isLooseMuon
 ids["isTightMuon"] = isTightMuon
-ids["isSoftMuon"] = isSoftMuon
 ids["isLooseTau"] = isLooseTau
 ids["isLoosePhoton"] = isLoosePhoton
 ids["isGoodAK4"] = isGoodAK4
-ids["isGoodAK15"] = isGoodAK15
 ids["isGoodAK8"] = isGoodAK8
 ids["passJetID"] = passJetID
-ids["isHEMJet"] = isHEMJet
 path = "decaf/analysis/data/" if "srv" in os.getcwd() else "data/"   ### to make it run with coffea4bees
 save(ids, f"{path}/ids.coffea")

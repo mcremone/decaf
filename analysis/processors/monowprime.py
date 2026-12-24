@@ -331,7 +331,6 @@ class AnalysisProcessor(processor.ProcessorABC):
         passJetVetoMap  = self._common['passJetVetoMap']
         passPileupJetID = self._common['passPileupJetID']
         isGoodAK8       = self._ids['isGoodAK8']       
-        isHEMJet        = self._ids['isHEMJet']        
         
         btagWPs = self._common['btagWPs']['upartak4'][self._year]
 
@@ -500,7 +499,6 @@ class AnalysisProcessor(processor.ProcessorABC):
         j = events.Jet
         # The pileup jet ID is to be evaluated on jets with the final energy corrections (placeholder: no 2024 working point yet).
         j['isgood'] = isGoodAK4(j, self._year) & passPileupJetID(j, self._year)
-        j['isHEM'] = isHEMJet(j)
         j['isclean'] = (
             ak.all(j.metric_table(mu_loose) > 0.4, axis=2)
             & ak.all(j.metric_table(e_loose) > 0.4, axis=2)
@@ -522,13 +520,11 @@ class AnalysisProcessor(processor.ProcessorABC):
         j_clean = j_good[j_good.isclean]
         j_iso = j_clean[j_clean.isiso]
         j_btagL = j_iso[j_iso.isbtagL]
-        j_HEM = j[j.isHEM]
         j_ntot=ak.num(j, axis=1)
         j_ngood=ak.num(j_good, axis=1)
         j_nclean=ak.num(j_clean, axis=1)
         j_niso=ak.num(j_iso, axis=1)
         j_nbtagL=ak.num(j_btagL, axis=1)
-        j_nHEM = ak.num(j_HEM, axis=1)
         leading_j = ak.firsts(j_clean)
 
         ###
@@ -741,8 +737,6 @@ class AnalysisProcessor(processor.ProcessorABC):
             triggers = triggers | events.HLT[path]
         selection.add('singleelectron_triggers', triggers)
 
-        noHEMj = np.ones(len(events), dtype='bool')
-        if self._year=='2018': noHEMj = (j_nHEM==0)
 
         noHEMmet = np.ones(len(events), dtype='bool')
         if self._year=='2018': noHEMmet = (met.pt>470)|(met.phi>-0.62)|(met.phi<-1.62)
@@ -754,7 +748,6 @@ class AnalysisProcessor(processor.ProcessorABC):
         selection.add('noextrab', (j_nbtagL==0))
         selection.add('extrab', (j_nbtagL>0))
         selection.add('fatjet', (fj_nclean>0))
-        selection.add('noHEMj', noHEMj)
         # Jet veto map: an event selection, to be evaluated on jets with the final energy corrections.
         selection.add('jetvetomap', passJetVetoMap(j, events.Muon, passJetID(j, 'AK4PUPPI_Tight', self._year), self._year))
         selection.add('noHEMmet', noHEMmet)
@@ -766,12 +759,12 @@ class AnalysisProcessor(processor.ProcessorABC):
         selection.add('calo_qcdcr', ((abs(calomet.pt - met.pt) / u['qcdcr'].r)<0.5))
 
         regions = {
-            'sr': ['msd40','fatjet', 'noHEMj','iszeroL','noextrab','met_filters','jetvetomap','met_triggers','noHEMmet'],
-            'wmcr': ['msd40','isoneM','fatjet','noextrab','noHEMj','met_filters','jetvetomap','met_triggers'],
-            'tmcr': ['msd40','isoneM','fatjet','extrab','noHEMj','met_filters','jetvetomap','met_triggers'],
-            'wecr': ['msd40','isoneE','fatjet','noextrab','noHEMj','met_filters','jetvetomap','singleelectron_triggers','met100'],
-            'tecr': ['msd40','isoneE','fatjet','extrab','noHEMj','met_filters','jetvetomap','singleelectron_triggers','met100'],
-            'qcdcr': ['recoil_qcdcr','mindphi_qcdcr','minDphi_qcdcr','calo_qcdcr','msd40','fatjet', 'noHEMj','iszeroL','noextrab','met_filters','jetvetomap','met_triggers','noHEMmet'],
+            'sr': ['msd40','fatjet','iszeroL','noextrab','met_filters','jetvetomap','met_triggers','noHEMmet'],
+            'wmcr': ['msd40','isoneM','fatjet','noextrab','met_filters','jetvetomap','met_triggers'],
+            'tmcr': ['msd40','isoneM','fatjet','extrab','met_filters','jetvetomap','met_triggers'],
+            'wecr': ['msd40','isoneE','fatjet','noextrab','met_filters','jetvetomap','singleelectron_triggers','met100'],
+            'tecr': ['msd40','isoneE','fatjet','extrab','met_filters','jetvetomap','singleelectron_triggers','met100'],
+            'qcdcr': ['recoil_qcdcr','mindphi_qcdcr','minDphi_qcdcr','calo_qcdcr','msd40','fatjet','iszeroL','noextrab','met_filters','jetvetomap','met_triggers','noHEMmet'],
         }
 
         def normalize(val, cut):

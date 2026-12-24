@@ -51,7 +51,9 @@ xcache = "root://xcache/"
 # Dataset catalogue (DBS), queried with the grid proxy
 dbsurl = 'https://cmsweb.cern.ch/dbs/prod/global/DBSReader'
 proxy = os.environ.get('X509_USER_PROXY', '/tmp/x509up_u'+str(os.getuid()))
-capath = os.environ.get('X509_CERT_DIR', '/cvmfs/grid.cern.ch/etc/grid-security/certificates')
+# Certification authorities from CVMFS: the ones of the coffea-casa image do not include the current
+# CERN ones. Not taken from X509_CERT_DIR, which has to keep its value for XCache to work.
+capath = '/cvmfs/grid.cern.ch/etc/grid-security/certificates'
 
 def dbs(api, **parameters):
   # Returns the list of records of a DBS query, e.g. dbs('files', dataset=..., detail=1)

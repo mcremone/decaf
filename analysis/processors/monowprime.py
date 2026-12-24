@@ -316,7 +316,6 @@ class AnalysisProcessor(processor.ProcessorABC):
         get_met_xy_correction    = self._corrections['get_met_xy_correction']
         get_pu_weight            = self._corrections['get_pu_weight']    
         get_nlo_ewk_weight       = self._corrections['get_nlo_ewk_weight']    
-        get_nnlo_nlo_weight      = self._corrections['get_nnlo_nlo_weight']
         get_msd_corr             = self._corrections['get_msd_corr']
         get_btag_weight      = self._corrections['get_btag_weight']
         
@@ -569,36 +568,22 @@ class AnalysisProcessor(processor.ProcessorABC):
             genZs = gen[gen.isZ]
             genDYs = gen[gen.isZ&(gen.mass>30)]
             
-            nnlo_nlo = {}
-            #nlo_qcd = np.ones(len(events), dtype='float')
+            # NLO electroweak correction for V+jets samples generated at NLO in QCD, as a function of the
+            # generator-level boson pT, with its up/down variation as uncertainty (one nuisance per process).
+            # Events without a generator-level boson are left uncorrected.
             nlo_ewk = np.ones(len(events), dtype='float')
-            if('WJets' in dataset): 
-                #nlo_qcd = get_nlo_qcd_weight('w', genWs.pt.max())
-                nlo_ewk = get_nlo_ewk_weight('w', ak.firsts(genWs).pt)
-                for systematic in get_nnlo_nlo_weight(self._year, 'w', ak.firsts(genWs).pt):
-                    nnlo_nlo[systematic] = ak.where(
-                        ((ak.num(genWs, axis=1)>0)&(ak.firsts(genWs).pt>=100)),
-                        get_nnlo_nlo_weight(self._year, 'w', ak.firsts(genWs).pt)[systematic],
-                        np.ones(len(events), dtype='float')
-                    )
-            elif('DY' in dataset): 
-                #nlo_qcd = get_nlo_qcd_weight['dy'](genDYs.pt.max())
-                nlo_ewk = get_nlo_ewk_weight('dy', ak.firsts(genDYs).pt)
-                for systematic in get_nnlo_nlo_weight(self._year, 'dy', ak.firsts(genDYs).pt):
-                    nnlo_nlo[systematic] = ak.where(
-                        ((ak.num(genDYs, axis=1)>0)&(ak.firsts(genDYs).pt>=100)),
-                        get_nnlo_nlo_weight(self._year, 'dy', ak.firsts(genDYs).pt)[systematic],
-                        np.ones(len(events), dtype='float')
-                    )
-            elif('Z1Jets' in dataset or 'Z2Jets' in dataset): 
-                #nlo_qcd = get_nlo_qcd_weight['z'](genZs.pt.max())
-                nlo_ewk = get_nlo_ewk_weight('z', ak.firsts(genZs).pt)
-                for systematic in get_nnlo_nlo_weight(self._year, 'z', ak.firsts(genZs).pt):
-                    nnlo_nlo[systematic] = ak.where(
-                        ((ak.num(genZs, axis=1)>0)&(ak.firsts(genZs).pt>=100)),
-                        get_nnlo_nlo_weight(self._year, 'z', ak.firsts(genZs).pt)[systematic],
-                        np.ones(len(events), dtype='float')
-                    )
+            nlo_ewk_up = np.ones(len(events), dtype='float')
+            nlo_ewk_down = np.ones(len(events), dtype='float')
+            nlo_ewk_name = None
+            for key, process, bosons in [('WtoLNu', 'w', genWs), ('DYto2L', 'dy', genDYs), ('Zto2Nu', 'z', genZs)]:
+                if key not in dataset: continue
+                has_boson = ak.to_numpy(ak.num(bosons, axis=1)>0)
+                boson_pt = ak.firsts(bosons).pt
+                nlo_ewk      = np.where(has_boson, get_nlo_ewk_weight(process, boson_pt), 1.)
+                nlo_ewk_up   = np.where(has_boson, get_nlo_ewk_weight(process, boson_pt, 'up'), 1.)
+                nlo_ewk_down = np.where(has_boson, get_nlo_ewk_weight(process, boson_pt, 'down'), 1.)
+                nlo_ewk_name = 'ewkW' if process=='w' else 'ewkZ'
+
             ###
             # Calculate PU weight and systematic variations
             ###
@@ -682,21 +667,8 @@ class AnalysisProcessor(processor.ProcessorABC):
                 weights.add('prefiring', events.L1PreFiringWeight.Nom, events.L1PreFiringWeight.Up, events.L1PreFiringWeight.Dn)
             weights.add('genw',events.genWeight)
             weights.add('nlo_ewk',nlo_ewk)
-            if 'cen' in nnlo_nlo:
-                #weights.add('nnlo_nlo',nnlo_nlo['cen'])
-                weights.add('qcd1',np.ones(len(events), dtype='float'), nnlo_nlo['qcd1up']/nnlo_nlo['cen'], nnlo_nlo['qcd1do']/nnlo_nlo['cen'])
-                weights.add('qcd2',np.ones(len(events), dtype='float'), nnlo_nlo['qcd2up']/nnlo_nlo['cen'], nnlo_nlo['qcd2do']/nnlo_nlo['cen'])
-                weights.add('qcd3',np.ones(len(events), dtype='float'), nnlo_nlo['qcd3up']/nnlo_nlo['cen'], nnlo_nlo['qcd3do']/nnlo_nlo['cen'])
-                weights.add('ew1',np.ones(len(events), dtype='float'), nnlo_nlo['ew1up']/nnlo_nlo['cen'], nnlo_nlo['ew1do']/nnlo_nlo['cen'])
-                weights.add('ew2G',np.ones(len(events), dtype='float'), nnlo_nlo['ew2Gup']/nnlo_nlo['cen'], nnlo_nlo['ew2Gdo']/nnlo_nlo['cen'])
-                weights.add('ew3G',np.ones(len(events), dtype='float'), nnlo_nlo['ew3Gup']/nnlo_nlo['cen'], nnlo_nlo['ew3Gdo']/nnlo_nlo['cen'])
-                weights.add('ew2W',np.ones(len(events), dtype='float'), nnlo_nlo['ew2Wup']/nnlo_nlo['cen'], nnlo_nlo['ew2Wdo']/nnlo_nlo['cen'])
-                weights.add('ew3W',np.ones(len(events), dtype='float'), nnlo_nlo['ew3Wup']/nnlo_nlo['cen'], nnlo_nlo['ew3Wdo']/nnlo_nlo['cen'])
-                weights.add('ew2Z',np.ones(len(events), dtype='float'), nnlo_nlo['ew2Zup']/nnlo_nlo['cen'], nnlo_nlo['ew2Zdo']/nnlo_nlo['cen'])
-                weights.add('ew3Z',np.ones(len(events), dtype='float'), nnlo_nlo['ew3Zup']/nnlo_nlo['cen'], nnlo_nlo['ew3Zdo']/nnlo_nlo['cen'])
-                weights.add('mix',np.ones(len(events), dtype='float'), nnlo_nlo['mixup']/nnlo_nlo['cen'], nnlo_nlo['mixdo']/nnlo_nlo['cen'])
-                weights.add('muF',np.ones(len(events), dtype='float'), nnlo_nlo['muFup']/nnlo_nlo['cen'], nnlo_nlo['muFdo']/nnlo_nlo['cen'])
-                weights.add('muR',np.ones(len(events), dtype='float'), nnlo_nlo['muRup']/nnlo_nlo['cen'], nnlo_nlo['muRdo']/nnlo_nlo['cen'])
+            if nlo_ewk_name is not None:
+                weights.add(nlo_ewk_name, np.ones(len(events), dtype='float'), nlo_ewk_up/nlo_ewk, nlo_ewk_down/nlo_ewk)
             weights.add('pileup',pu)
             weights.add('trig', trig[region])
             weights.add('ids', ids[region])

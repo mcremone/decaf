@@ -320,128 +320,6 @@ def get_nlo_ewk_weight(process, boson_pt, variation="central"):
 
     return evaluator[correction[process]].evaluate("13p6", variation, boson_pt)
 
-###
-# V+jets NNLO weights
-# The schema is process_NNLO_NLO_QCD1QCD2QCD3_EW1EW2EW3_MIX, where 'n' stands for 'nominal', 'u' for 'up', and 'd' for 'down'
-###
-
-def get_nnlo_nlo_weight(year, process, boson_pt):
-    histname={
-        'dy': 'eej_NNLO_NLO_',
-        'w':  'evj_NNLO_NLO_',
-        'z': 'vvj_NNLO_NLO_',
-        'a': 'aj_NNLO_NLO_'
-    }
-    correlated_variations = {
-        'cen':    'nnn_nnn_n',
-        'qcd1up': 'unn_nnn_n',
-        'qcd1do': 'dnn_nnn_n',
-        'qcd2up': 'nun_nnn_n',
-        'qcd2do': 'ndn_nnn_n',
-        'qcd3up': 'nnu_nnn_n',
-        'qcd3do': 'nnd_nnn_n',
-        'ew1up' : 'nnn_unn_n',
-        'ew1do' : 'nnn_dnn_n',
-        'mixup' : 'nnn_nnn_u',
-        'mixdo' : 'nnn_nnn_d',
-        'muFup' : 'nnn_nnn_n_Weight_scale_variation_muR_1p0_muF_2p0',
-        'muFdo' : 'nnn_nnn_n_Weight_scale_variation_muR_1p0_muF_0p5',
-        'muRup' : 'nnn_nnn_n_Weight_scale_variation_muR_2p0_muF_1p0',
-        'muRdo' : 'nnn_nnn_n_Weight_scale_variation_muR_0p5_muF_1p0'
-    }
-    uncorrelated_variations = {
-        'dy': {
-            'ew2Gup': 'nnn_nnn_n',
-            'ew2Gdo': 'nnn_nnn_n',
-            'ew2Wup': 'nnn_nnn_n',
-            'ew2Wdo': 'nnn_nnn_n',
-            'ew2Zup': 'nnn_nun_n',
-            'ew2Zdo': 'nnn_ndn_n',
-            'ew3Gup': 'nnn_nnn_n',
-            'ew3Gdo': 'nnn_nnn_n',
-            'ew3Wup': 'nnn_nnn_n',
-            'ew3Wdo': 'nnn_nnn_n',
-            'ew3Zup': 'nnn_nnu_n',
-            'ew3Zdo': 'nnn_nnd_n'
-        },
-        'w': {
-            'ew2Gup': 'nnn_nnn_n',
-            'ew2Gdo': 'nnn_nnn_n',
-            'ew2Wup': 'nnn_nun_n',
-            'ew2Wdo': 'nnn_ndn_n',
-            'ew2Zup': 'nnn_nnn_n',
-            'ew2Zdo': 'nnn_nnn_n',
-            'ew3Gup': 'nnn_nnn_n',
-            'ew3Gdo': 'nnn_nnn_n',
-            'ew3Wup': 'nnn_nnu_n',
-            'ew3Wdo': 'nnn_nnd_n',
-            'ew3Zup': 'nnn_nnn_n',
-            'ew3Zdo': 'nnn_nnn_n'
-        },
-        'z': {
-            'ew2Gup': 'nnn_nnn_n',
-            'ew2Gdo': 'nnn_nnn_n',
-            'ew2Wup': 'nnn_nnn_n',
-            'ew2Wdo': 'nnn_nnn_n',
-            'ew2Zup': 'nnn_nun_n',
-            'ew2Zdo': 'nnn_ndn_n',
-            'ew3Gup': 'nnn_nnn_n',
-            'ew3Gdo': 'nnn_nnn_n',
-            'ew3Wup': 'nnn_nnn_n',
-            'ew3Wdo': 'nnn_nnn_n',
-            'ew3Zup': 'nnn_nnu_n',
-            'ew3Zdo': 'nnn_nnd_n'
-        },
-        'a': {
-            'ew2Gup': 'nnn_nun_n',
-            'ew2Gdo': 'nnn_ndn_n',
-            'ew2Wup': 'nnn_nnn_n',
-            'ew2Wdo': 'nnn_nnn_n',
-            'ew2Zup': 'nnn_nnn_n',
-            'ew2Zdo': 'nnn_nnn_n',
-            'ew3Gup': 'nnn_nnu_n',
-            'ew3Gdo': 'nnn_nnd_n',
-            'ew3Wup': 'nnn_nnn_n',
-            'ew3Wdo': 'nnn_nnn_n',
-            'ew3Zup': 'nnn_nnn_n',
-            'ew3Zdo': 'nnn_nnn_n'
-        }
-    }
-    for year in ['2016postVFP', '2016preVFP', '2017','2018']:
-        if '2016' in year:
-            nnlo_file = {
-                'dy': f"{path}/Vboson_Pt_Reweighting/2016/TheoryXS_eej_madgraph_2016.root",
-                'w': f"{path}/Vboson_Pt_Reweighting/2016/TheoryXS_evj_madgraph_2016.root",
-                'z': f"{path}/Vboson_Pt_Reweighting/2016/TheoryXS_vvj_madgraph_2016.root",
-                'a': f"{path}/Vboson_Pt_Reweighting/2016/TheoryXS_aj_madgraph_2016.root"
-            }
-        else:
-            nlo_file = {
-                'dy': f"{path}/Vboson_Pt_Reweighting/"+year+"/TheoryXS_eej_madgraph_"+year+".root",
-                'w': f"{path}/Vboson_Pt_Reweighting/"+year+"/TheoryXS_evj_madgraph_"+year+".root",
-                'z': f"{path}/Vboson_Pt_Reweighting/"+year+"/TheoryXS_vvj_madgraph_"+year+".root",
-                'a': f"{path}/Vboson_Pt_Reweighting/"+year+"/TheoryXS_aj_madgraph_"+year+".root"
-            }
-
-    boson_pt = ak.fill_none(boson_pt, 0.)
-    boson_pt = ak.where((boson_pt<100.01), ak.full_like(boson_pt,100.01), boson_pt)
-    boson_pt = ak.where((boson_pt>1249.99), ak.full_like(boson_pt,1249.99), boson_pt)
-    weight = {}
-    for variation in correlated_variations:
-        histo=nnlo_file[process]+":"+histname[process]+correlated_variations[variation]
-        corr = convert.from_uproot_THx(histo)
-        evaluator = corr.to_evaluator()
-        weight[variation] = evaluator.evaluate(boson_pt)
-    for variation in uncorrelated_variations[process]:
-        histo=nnlo_file[process]+":"+histname[process]+uncorrelated_variations[process][variation]
-        corr = convert.from_uproot_THx(histo)
-        evaluator = corr.to_evaluator()
-        weight[variation] = evaluator.evaluate(boson_pt)
-
-    return weight
-
-
-
 def get_ttbar_weight(pt):
     return np.exp(0.0615 - 0.0005 * np.clip(pt, 0, 800))
 
@@ -964,7 +842,6 @@ corrections = {
     'get_met_xy_correction':    XY_MET_Correction,
     'get_pu_weight':            get_pu_weight,
     'get_nlo_ewk_weight':       get_nlo_ewk_weight,
-    'get_nnlo_nlo_weight':      get_nnlo_nlo_weight,
     'get_ttbar_weight':         get_ttbar_weight,
     'get_msd_corr':             get_msd_corr,
     'get_btag_weight':          BTagCorrector,

@@ -52,8 +52,17 @@ class AnalysisProcessor(processor.ProcessorABC):
                 ]
     }
 
-    def __init__(self, year, xsec, corrections, ids, common):
+    def __init__(self, year, xsec, corrections, ids, common, mode='analysis'):
 
+        # mode 'analysis': templates and control histograms, with the b-tagging event weight.
+        # mode 'btag':     b-tagging efficiency maps only (simulation, nominal collections, no event
+        #                  weights), filled in the phase space of the analysis regions without their
+        #                  b-tag requirements. To be run once, before the analysis mode, which reads the
+        #                  maps back through BTagCorrector (BTV: efficiencies must be derived in the
+        #                  phase space of the analysis and per group of processes; here per dataset).
+        if mode not in ('analysis', 'btag'):
+            raise ValueError(f"Unknown mode '{mode}': use 'analysis' or 'btag'")
+        self._mode = mode
         self._year = year
         self._lumi = 1000.*float(AnalysisProcessor.lumis[year])
         self._xsec = xsec
@@ -133,6 +142,18 @@ class AnalysisProcessor(processor.ProcessorABC):
         self._corrections = corrections
         self._ids = ids
         self._common = common
+
+        self.make_btag_output = lambda: {
+            'btageff': hist.Hist(
+                hist.axis.StrCategory([], name='region', growth=True),
+                hist.axis.StrCategory([], name='wp', growth=True, label='Working point'),
+                hist.axis.StrCategory([], name='btag', growth=True, label='pass/fail'),
+                hist.axis.IntCategory([0, 4, 5], name='flavor', label='Jet hadronFlavour'),
+                # Binning of the BTV scale factor derivation
+                hist.axis.Variable([20, 30, 50, 70, 100, 140, 200, 300, 600, 1000], name='pt', label=r'Jet $p_{T}$ [GeV]'),
+                hist.axis.Variable([0, 1.4, 2.0, 2.5], name='abseta', label=r'Jet |$\eta$|'),
+            ),
+        }
 
         self.make_output = lambda: {
             'sumw': 0.,
@@ -276,6 +297,9 @@ class AnalysisProcessor(processor.ProcessorABC):
 
     def process(self, events):
         isData = not hasattr(events, "genWeight")
+        if self._mode == 'btag' and isData:
+            # The efficiency maps are derived in simulation only
+            return self.make_btag_output()
 
         ###
         # Jet energy corrections, with coffea's CorrectedJetsFactory and the JME correctionlib files.
@@ -389,7 +413,7 @@ class AnalysisProcessor(processor.ProcessorABC):
 
         nominal = {"Jet": jets, "SubJet": subjets, "FatJet": fatjets, "PuppiMET": met, "Muon": muons}
         shifts = [(nominal, None)]
-        if self._systematics and not isData:
+        if self._systematics and not isData and self._mode == 'analysis':
             for variation in [f'JES_{source}' for source in self._jes_sources] + ['JER']:
                 for direction, label in [('up', 'Up'), ('down', 'Down')]:
                     shifts.append((
@@ -424,9 +448,12 @@ class AnalysisProcessor(processor.ProcessorABC):
         isData = not hasattr(events, "genWeight")
         selection = PackedSelection(dtype="uint64")
         weights = Weights(len(events), storeIndividual=True)
-        output = self.make_output()
-        if shift_name is None and not isData:
-            output['sumw'] = ak.sum(events.genWeight)
+        if self._mode == 'btag':
+            output = self.make_btag_output()
+        else:
+            output = self.make_output()
+            if shift_name is None and not isData:
+                output['sumw'] = ak.sum(events.genWeight)
 
         ###
         #Getting corrections, ids from .coffea files
@@ -664,7 +691,8 @@ class AnalysisProcessor(processor.ProcessorABC):
         # Filled in simulation only: weights that depend on the region, and theory variations
         trig, ids, reco, theory = {}, {}, {}, {}
 
-        if not isData:
+        # No event weight is computed in 'btag' mode: the efficiency maps are filled unweighted (BTV)
+        if not isData and self._mode == 'analysis':
             
             gen = events.GenPart
 
@@ -764,7 +792,7 @@ class AnalysisProcessor(processor.ProcessorABC):
 
             # Event weight from the BTV scale factors and the simulated efficiencies, for all the jets whose
             # b-tag decision is used (j_iso). b/c and light-flavour scale factors are varied separately.
-            btag = get_btag_weight('upartak4',self._year,'medium')
+            btag = get_btag_weight('upartak4',self._year,'medium',dataset)
             def btag_weight(variation_heavy='central', variation_light='central'):
                 return ak.to_numpy(btag.compute_btag_event_weight_multi_wp(
                     j_iso, btag.algo, btag.sf, btag.eff, [btag.wp], variation_heavy, variation_light
@@ -939,6 +967,23 @@ class AnalysisProcessor(processor.ProcessorABC):
                       weight=weight
                 )
 
+        def fill_btag(region):
+            # Jets whose b-tag decision the analysis uses (j_iso), in events passing the selection of the
+            # region without its b-tag requirements. Unweighted, for every working point of the tagger.
+            cut = selection.all(*[c for c in regions[region] if c not in ('noextrab', 'extrab')])
+            jets = j_iso[cut]
+            for wp, threshold in btagWPs.items():
+                passbtag = (jets.btagUParTAK4B > threshold)
+                for label, mask in [('pass', passbtag), ('fail', ~passbtag)]:
+                    output['btageff'].fill(
+                        region=region,
+                        wp=wp,
+                        btag=label,
+                        flavor=ak.flatten(jets[mask].hadronFlavour),
+                        pt=ak.flatten(jets[mask].pt),
+                        abseta=ak.flatten(abs(jets[mask].eta)),
+                    )
+
         if shift_name is None:
             systematics = [None] + list(weights.variations) + list(theory)
         else:
@@ -963,11 +1008,20 @@ class AnalysisProcessor(processor.ProcessorABC):
                 if region in mT:
                     selection.add('mT_'+region, (mT[region]<150))
 
+            if self._mode == 'btag':
+                # wmcr and wecr differ from tmcr and tecr only by the b-tag requirement: same events
+                if region not in ('wmcr', 'wecr'):
+                    fill_btag(region)
+                continue
+
             for systematic in systematics:
                 if isData and systematic is not None:
                     continue
                 fill(region, systematic)
 
+        if self._mode == 'btag':
+            # Jet counts: no normalisation to cross section and luminosity
+            return output
 
         scale = 1
         if self._xsec[dataset]!= -1: 
@@ -989,6 +1043,7 @@ if __name__ == '__main__':
     parser.add_option('-y', '--year', help='year', dest='year')
     parser.add_option('-m', '--metadata', help='metadata', dest='metadata')
     parser.add_option('-n', '--name', help='name', dest='name')
+    parser.add_option('-o', '--mode', help="'analysis' (default) or 'btag' (b-tagging efficiency maps)", dest='mode', default='analysis')
     (options, args) = parser.parse_args()
 
 
@@ -1004,6 +1059,7 @@ if __name__ == '__main__':
                                          xsec=xsec,
                                          corrections=corrections,
                                          ids=ids,
-                                         common=common)
+                                         common=common,
+                                         mode=options.mode)
 
     save(processor_instance, 'data/hadmonotop'+options.name+'.processor')

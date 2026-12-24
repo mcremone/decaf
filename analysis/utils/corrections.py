@@ -319,7 +319,7 @@ correctionlib_keys = {
 
 class BTagCorrector:
 
-    def __init__(self, tagger, year, workingpoint):
+    def __init__(self, tagger, year, workingpoint, dataset):
         self._year = year
 
         wp = {}
@@ -345,19 +345,19 @@ class BTagCorrector:
         # are to be correlated/decorrelated between data-taking years.
         self.sf = correctionlib.CorrectionSet.from_file(pog_file('BTV', year, 'btagging.json.gz'))
 
-        # b-tagging efficiencies in simulation, to be produced with the btageff processor on the 2024 samples.
+        # b-tagging efficiencies in simulation: one map per dataset, produced by running the analysis
+        # processor in 'btag' mode, so that they are derived in the phase space of the analysis (BTV).
+        # The regions filled in that mode are added together here.
         # They are stored in the format of the BTV example: a correction named <tagger>_efficiency with
         # inputs working point (L, M, ...), hadron flavour (0, 4, 5), |eta| and pT. Empty bins get efficiency 0.
         files = {
             '2024': 'btageff2024.merged',
         }
         filename = f'{path}/../hists/'+files[year]
-        btag_file = load(filename)
-        for k in btag_file[tagger]:
-            try:
-                btag += btag_file[tagger][k]
-            except:
-                btag = btag_file[tagger][k]
+        btag_file = load(filename)['btageff']
+        if dataset not in btag_file:
+            raise KeyError(f"No b-tagging efficiency map for dataset '{dataset}' in {filename}: run the processor in 'btag' mode on it first")
+        btag = btag_file[dataset][{'region': sum}]
         pt_edges = [float(x) for x in btag.axes['pt'].edges]
         abseta_edges = [float(x) for x in btag.axes['abseta'].edges]
         wp_content = []

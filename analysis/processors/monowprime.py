@@ -670,11 +670,10 @@ class AnalysisProcessor(processor.ProcessorABC):
 
             gen['isb'] = (abs(gen.pdgId)==5)&gen.hasFlags(['fromHardProcess', 'isLastCopy'])
             gen['isc'] = (abs(gen.pdgId)==4)&gen.hasFlags(['fromHardProcess', 'isLastCopy'])
-            gen['isTop'] = (abs(gen.pdgId)==6)&gen.hasFlags(['fromHardProcess', 'isLastCopy'])
-            genTops = gen[gen.isTop]
-            nlo = np.ones(len(events), dtype='float')
-            if('TTJets' in dataset): 
-                nlo = np.sqrt(get_ttbar_weight(genTops[:,0].pt) * get_ttbar_weight(genTops[:,1].pt))
+            # No top-pT reweighting of ttbar: for searches with ttbar as a background the TOP PAG asks
+            # to compare data and simulation in a ttbar-enriched control region first, and not to apply
+            # its reweighting functions by default (https://twiki.cern.ch/twiki/bin/view/CMS/TopPtReweighting,
+            # case 3.1). ttbar is constrained from data through the control regions and transfer factors.
                 
             gen['isW'] = (abs(gen.pdgId)==24)&gen.hasFlags(['fromHardProcess', 'isLastCopy'])
             gen['isZ'] = (abs(gen.pdgId)==23)&gen.hasFlags(['fromHardProcess', 'isLastCopy'])

@@ -295,8 +295,6 @@ def get_nlo_ewk_weight(process, boson_pt, variation="central"):
 
     return evaluator[correction[process]].evaluate("13p6", variation, boson_pt)
 
-def get_ttbar_weight(pt):
-    return np.exp(0.0615 - 0.0005 * np.clip(pt, 0, 800))
 
 
 from coffea.lookup_tools.correctionlib_wrapper import correctionlib_wrapper
@@ -614,7 +612,6 @@ corrections = {
     'get_mu_trig_weight':       get_mu_trig_weight,
     'get_pu_weight':            get_pu_weight,
     'get_nlo_ewk_weight':       get_nlo_ewk_weight,
-    'get_ttbar_weight':         get_ttbar_weight,
     'get_btag_weight':          BTagCorrector,
     'get_jec_stack':            get_jec_stack,
     'get_mu_pt_sf':             get_mu_pt_sf,

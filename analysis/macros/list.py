@@ -1,17 +1,19 @@
 #!/usr/bin/env python
 ###
 # Creates metadata/<name>.json.gz: for each dataset, the list of its files, its cross section and
-# its number of events. To be run from the analysis folder, after sourcing env.sh (grid proxy for DAS,
-# and PYTHONPATH to find data/process.py):
+# its number of events. To be run from the analysis folder, after sourcing env.sh (grid proxy for the
+# dataset catalogue, and PYTHONPATH to find data/process.py):
 #   python macros/list.py -y 2024 -m 2024
 # One entry per dataset:
 #   simulation: the dataset name of data/process.py, e.g. TTto4Q_TuneCP5_13p6TeV_powheg-pythia8
 #   data:       primary dataset and era, e.g. JetMET0_Run2024C
 # Files are read through the XCache of the analysis facility (root://xcache/).
+# Datasets and files come from the CMS dataset catalogue (DBS), queried directly with the grid proxy:
+# the DAS client (dasgoclient) does not work at coffea-casa.
 ###
 import os
 import sys
-import shutil
+import urllib.parse
 import uproot
 from data.process import *
 from optparse import OptionParser
@@ -31,7 +33,7 @@ parser.add_option('-t', '--transfer', help='transfer', dest='transfer')
 (options, args) = parser.parse_args()
 
 
-# Patterns of the processed dataset name in DAS, /<primary dataset>/<pattern>*/NANOAOD*
+# Patterns of the processed dataset name, /<primary dataset>/<pattern>*/NANOAOD*
 # 2024, NanoAODv15. Checked against DBS on 2026-12-24 for JetMET and the ttbar samples.
 # Simulation: the conditions are part of the pattern, to leave out the special productions of the same
 # campaign (BTVNanoV15, JMENanoV15, fast simulation); extensions (_ext1, ...) are included.
@@ -44,8 +46,47 @@ campaigns['2024'] = {
 # Files from DAS are read through the XCache of the analysis facility
 xcache = "root://xcache/"
 
-# DAS client: not in the PATH at coffea-casa
-dasgoclient = shutil.which('dasgoclient') or '/cvmfs/cms.cern.ch/common/dasgoclient'
+# Dataset catalogue (DBS), queried with the grid proxy
+dbsurl = 'https://cmsweb.cern.ch/dbs/prod/global/DBSReader'
+proxy = os.environ.get('X509_USER_PROXY', '/tmp/x509up_u'+str(os.getuid()))
+capath = os.environ.get('X509_CERT_DIR', '/cvmfs/grid.cern.ch/etc/grid-security/certificates')
+
+def dbs(api, **parameters):
+  # Returns the list of records of a DBS query, e.g. dbs('files', dataset=..., detail=1)
+  url = dbsurl+'/'+api+'?'+urllib.parse.urlencode(parameters, safe='/*')
+  result = os.popen("curl -s --cert "+proxy+" --key "+proxy+" --capath "+capath+" '"+url+"'").read()
+  try:
+    records = json.loads(result)
+  except ValueError:
+    sys.exit('DBS query failed (is the grid proxy valid?): '+url+'\n'+result[:500])
+  if not isinstance(records, list) or any('error' in record for record in records):
+    sys.exit('DBS query failed: '+url+'\n'+result[:500])
+  return records
+
+# Rucio, used only with --transfer. The client comes from coffea and uses the grid proxy.
+rucio = None
+def transfer(pd, site):
+  # Requests a copy of the dataset at the site, unless a rule for that site exists already
+  global rucio
+  if rucio is None:
+    from coffea.dataset_tools import rucio_utils
+    rucio = rucio_utils.get_rucio_client()
+  rules = [rule for rule in rucio.list_did_rules('cms', pd) if rule['rse_expression'] == site]
+  if rules:
+    print("Rule(s) for",site,"already there, state:",[rule['state'] for rule in rules])
+    return
+  print("No rule for",site)
+  print("Initiating transfer")
+  rucio.add_replication_rule(
+    dids=[{'scope': 'cms', 'name': pd}],
+    copies=1,
+    rse_expression=site,
+    lifetime=15780000,
+    comment='example',
+    grouping='ALL',
+    ask_approval=True,
+    activity='User AutoApprove',
+  )
 
 # Custom samples (--custom): storage element and folders where they are looked for, as <folder>/<dataset>.
 # To be filled when the signal samples are produced.
@@ -140,48 +181,31 @@ for dataset in xsections.keys():
           redirect = xcache
           for campaign in campaigns[options.year]['Data' if isData else 'MC']:
               # Data: the primary dataset is split in several ones (JetMET0, JetMET1, ...)
-              query=dasgoclient+" --query=\"dataset dataset=/"+dataset+("*" if isData else "")+"/"+campaign+"*/NANOAOD*\""
-              pds=os.popen(query).read()
-              if 'ERROR' in pds:
-                   print('Error in query for',dataset,campaign)
-                   continue
+              pattern="/"+dataset+("*" if isData else "")+"/"+campaign+"*/NANOAOD*"
+              pds=[record['dataset'] for record in dbs('datasets', dataset=pattern)]
               if not pds: 
-                   print('Empty query for',dataset,campaign)
+                   print('Empty query for',pattern)
                    continue
-              print('Correct query:',query)
-              print('Primary datasets are:',pds.split("\n"))
-              for pd in pds.split("\n"):
-                   if '/' not in pd: continue
+              print('Correct query:',pattern)
+              print('Primary datasets are:',pds)
+              for pd in pds:
                    print("Considering dataset",pd)
                    if options.transfer:
-                     query=dasgoclient+" --query=\"site dataset="+pd+"\""
-                     sites=os.popen(query).read()
-                     print("Check if",options.transfer,"is in", sites.split("\n"))
-                     if options.transfer not in sites.split("\n"):
-                       print(options.transfer,"not in", sites.split("\n"))
-                       print("Initiating transfer")
-                       os.system('rucio add-rule cms:'+pd+' 1 '+options.transfer+' '+\
-                       '--lifetime 15780000 '+\
-                       '--comment \'example\' '+\
-                       '--grouping \'ALL\' '+\
-                       '--ask-approval '+\
-                       '--activity \'User AutoApprove\'')
+                     transfer(pd, options.transfer)
                    # Simulation: /<dataset>/<campaign>-<conditions>-<version>/NANOAODSIM -> <dataset>
                    # Data:       /JetMET0/Run2024C-<processing>-<version>/NANOAOD        -> JetMET0_Run2024C
                    key = dataset
                    if isData:
                         key = pd.split('/')[1]+'_'+pd.split('/')[2].split('-')[0]
                    if key in entries:
-                        print('WARNING:',pd,'is added to',key,'which already has files from another DAS dataset. Check that they are not the same events.')
+                        print('WARNING:',pd,'is added to',key,'which already has files from another dataset. Check that they are not the same events.')
                    else:
                         entries[key] = {'files': [], 'nevents': 0}
                    # Files and number of events of each file
-                   query=dasgoclient+" --query=\"file dataset="+pd+"\" -json"
-                   for record in json.loads(os.popen(query).read()):
-                        for _file in record.get('file', []):
-                             if '/' not in _file.get('name', ''): continue
-                             entries[key]['files'].append(redirect+_file['name'])
-                             entries[key]['nevents'] += int(_file['nevents'])
+                   for _file in dbs('files', dataset=pd, detail=1):
+                        if not _file['is_file_valid']: continue
+                        entries[key]['files'].append(redirect+_file['logical_file_name'])
+                        entries[key]['nevents'] += int(_file['event_count'])
      for key, entry in entries.items():
           print(key,'files:',len(entry['files']),'events:',entry['nevents'])
           if entry['files']:

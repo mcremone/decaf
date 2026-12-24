@@ -56,7 +56,7 @@ class AnalysisProcessor(processor.ProcessorABC):
 
         # mode 'analysis': templates and control histograms, with the b-tagging event weight.
         # mode 'btag':     b-tagging efficiency maps only (simulation, nominal collections, no event
-        #                  weights), filled in the phase space of the analysis regions without their
+        #                  weights), filled in the phase space of the signal regions without their
         #                  b-tag requirements. To be run once, before the analysis mode, which reads the
         #                  maps back through BTagCorrector (BTV: efficiencies must be derived in the
         #                  phase space of the analysis and per group of processes; here per dataset).
@@ -1009,8 +1009,8 @@ class AnalysisProcessor(processor.ProcessorABC):
                     selection.add('mT_'+region, (mT[region]<150))
 
             if self._mode == 'btag':
-                # wmcr and wecr differ from tmcr and tecr only by the b-tag requirement: same events
-                if region not in ('wmcr', 'wecr'):
+                # Signal regions only: the control region requirements do not change the jet kinematics
+                if region.startswith('sr'):
                     fill_btag(region)
                 continue
 

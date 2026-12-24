@@ -1,15 +1,11 @@
 #! /usr/bin/env python
 import correctionlib
-from correctionlib import convert
 import os
 import awkward as ak
 
 import numpy as np
-from coffea import lookup_tools, jetmet_tools, util
-from coffea.lookup_tools import extractor, dense_lookup
 from coffea.jetmet_tools import CorrectionLibJECStack
 
-import uproot
 from coffea.util import save, load
 import json
 
@@ -172,24 +168,6 @@ def get_pho_loose_id_sf(year, eta, pt):
     return get_pho_id_sf(year, "Loose", eta, pt)
 
 
-#### 
-# Photon CSEV sf 
-# https://twiki.cern.ch/twiki/bin/viewauth/CMS/EgammaSFJSON
-# https://gitlab.cern.ch/cms-nanoAOD/jsonpog-integration/-/tree/master/POG/EGM
-# 
-
-#def get_pho_csev_sf(year, eta, pt):
-#    evaluator = correctionlib.CorrectionSet.from_file(f'{path}/EGammaSF/'+year+'_UL/photon.json.gz')
-#
-#    flateta, counts = ak.flatten(eta), ak.num(eta)
-#    flatpt = ak.flatten(pt)
-#    weight = evaluator["UL-Photon-CSEV-SF"].evaluate(year, "sf", "Tight", flateta, flatpt)
-#
-#    return ak.unflatten(weight, counts=counts)
-
-
-# https://gitlab.cern.ch/cms-muonPOG/muonefficiencies/-/tree/master/Run2/UL
-
 ####
 # Muon ID scale factor
 # https://muon-wiki.docs.cern.ch/guidelines/corrections/
@@ -267,12 +245,6 @@ def get_pu_weight(year, trueint, variation='nominal'):
     return weight
 
 
-####
-# Jet
-# https://gitlab.cern.ch/cms-nanoAOD/jsonpog-integration/-/tree/master/POG/JME
-####
-
-
 ###
 # V+jets NLO electroweak corrections
 # Applied to the V+jets samples generated at NLO in QCD, as a function of the
@@ -296,9 +268,6 @@ def get_nlo_ewk_weight(process, boson_pt, variation="central"):
     return evaluator[correction[process]].evaluate("13p6", variation, boson_pt)
 
 
-
-from coffea.lookup_tools.correctionlib_wrapper import correctionlib_wrapper
-from coffea.lookup_tools.dense_lookup import dense_lookup
 
 ###
 # b-tagging event weight (BTV POG, fixed working point scale factors, "Method 1a")
@@ -347,7 +316,7 @@ class BTagCorrector:
 
         # b-tagging efficiencies in simulation: one map per dataset, produced by running the analysis
         # processor in 'btag' mode, so that they are derived in the phase space of the analysis (BTV).
-        # The regions filled in that mode are added together here.
+        # That mode fills the signal regions only; if there are several, they are added together here.
         # They are stored in the format of the BTV example: a correction named <tagger>_efficiency with
         # inputs working point (L, M, ...), hadron flavour (0, 4, 5), |eta| and pT. Empty bins get efficiency 0.
         files = {

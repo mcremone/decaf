@@ -59,12 +59,24 @@ class AnalysisProcessor(processor.ProcessorABC):
         self._xsec = xsec
         self._systematics = True
 
-        # Jet energy scale uncertainty sources. Each source adds two passes over the events.
-        # PLACEHOLDER: a single 'Total' source. The Run 3 mono-jet analysis (AN-2023/206, appendix
-        # "Jec variations") uses the reduced set of 11 sources: Absolute, RelativeBal, BBEC1, EC2,
-        # HF, FlavorQCD, and the per-era Absolute, RelativeSample, BBEC1, EC2, HF. This is also the
-        # JME default; a result using 'Total' needs JME approval (https://cms-jme-jerc.docs.cern.ch/faq/).
-        self._jes_sources = ['Total']
+        # Jet energy scale uncertainty sources: the reduced set of 11 sources, the JME default
+        # (https://cms-jme-jerc.docs.cern.ch/faq/) and the choice of the Run 3 mono-jet analysis
+        # (AN-2023/206, appendix "Jec variations"). Six are correlated across years, five are per year.
+        # Each source adds two passes over the simulated events (on top of the nominal pass, the
+        # resolution and the unclustered energy): comment sources out for quick checks.
+        self._jes_sources = [
+            'Regrouped_Absolute',
+            'Regrouped_RelativeBal',
+            'Regrouped_BBEC1',
+            'Regrouped_EC2',
+            'Regrouped_HF',
+            'Regrouped_FlavorQCD',
+            f'Regrouped_Absolute_{year}',
+            f'Regrouped_RelativeSample_{year}',
+            f'Regrouped_BBEC1_{year}',
+            f'Regrouped_EC2_{year}',
+            f'Regrouped_HF_{year}',
+        ]
 
         # Per-event generator weights for theory variations: (label, NanoAOD branch, number
         # of entries used), following the Run 3 mono-jet analysis. One template per entry is

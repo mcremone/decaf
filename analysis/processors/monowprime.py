@@ -355,14 +355,31 @@ class AnalysisProcessor(processor.ProcessorABC):
         met = CorrectedMETFactory(met_name_map).build(met, type1_jets)
 
         ###
-        # Muon momentum scale (data and simulation) and resolution (simulation), with the Muon POG module.
+        # Muon momentum scale (data and simulation) and resolution (simulation), applied here with the
+        # Muon POG module, following its coffea example. Muons outside 26 < pT < 200 GeV keep their pT.
         # The corrected muon pT is not propagated to the missing transverse momentum.
         ###
 
-        get_mu_pt = self._corrections['get_mu_pt']
+        import contextlib, io
+        MuonScaRe, muon_cset = self._corrections['get_mu_pt_sf'](self._year)
         def correct_muons(variation='nominal'):
-            pt = get_mu_pt(self._year, events.Muon, events.event, events.luminosityBlock, isData, variation)
-            return ak.with_field(events.Muon, pt, 'pt')
+            mu = events.Muon
+            # The module prints a message for every chunk with muons outside 26-200 GeV: silenced here.
+            with contextlib.redirect_stdout(io.StringIO()):
+                if isData:
+                    pt = MuonScaRe.pt_scale(1, mu.pt, mu.eta, mu.phi, mu.charge, muon_cset, nested=True)
+                else:
+                    pt_scaled = MuonScaRe.pt_scale(0, mu.pt, mu.eta, mu.phi, mu.charge, muon_cset, nested=True)
+                    pt = MuonScaRe.pt_resol(pt_scaled, mu.eta, mu.phi, mu.nTrackerLayers, events.event, events.luminosityBlock, muon_cset, nested=True)
+                    if variation == 'scaleUp':
+                        pt = MuonScaRe.pt_scale_var(pt, mu.eta, mu.phi, mu.charge, 'up', muon_cset, nested=True)
+                    elif variation == 'scaleDown':
+                        pt = MuonScaRe.pt_scale_var(pt, mu.eta, mu.phi, mu.charge, 'dn', muon_cset, nested=True)
+                    elif variation == 'resolutionUp':
+                        pt = MuonScaRe.pt_resol_var(pt_scaled, pt, mu.eta, 'up', muon_cset, nested=True)
+                    elif variation == 'resolutionDown':
+                        pt = MuonScaRe.pt_resol_var(pt_scaled, pt, mu.eta, 'dn', muon_cset, nested=True)
+            return ak.with_field(mu, pt, 'pt')
         muons = correct_muons()
 
         ###

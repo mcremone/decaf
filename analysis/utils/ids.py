@@ -177,18 +177,26 @@ def isGoodAK15(fj):
 ## use Tight Jet ID as the standard Jet ID.
 ######
 ## PileupJetID
-## https://twiki.cern.ch/twiki/bin/view/CMS/PileupJetIDUL
-## Using Loose Pileup ID
-##
-## Note: There is a bug in 2016 UL in which bit values for Loose and Tight Jet
-## Pileup IDs are accidentally flipped relative to 2017 UL and 2018 UL.
-##
-## For 2016 UL,
-## Jet_puId = (passtightID*4 + passmediumID*2 + passlooseID*1).
-##
-## For 2017 UL and 2018 UL,
-## Jet_puId = (passlooseID*4 + passmediumID*2 + passtightID*1).
+## https://cms-jme-jmar.docs.cern.ch/recommendations/pileup/pileup_jet_id/
+## Run 3 (AK4 PUPPI): Jet_puIdDisc in NanoAODv15 stores the 133X Winter24
+## PuppiV18 discriminator, but working points and scale factors are still in
+## progress and the Run 2 CHS prescription must not be used.
+## When available: apply to JEC-corrected AK4 jets with pT < 50 GeV only, with
+## the same working point in data and simulation.
 ######
+
+
+def passPileupJetID(j, year='2024'):
+
+    # PLACEHOLDER: no working point is available for 2024, so every jet passes.
+    # Set the threshold on Jet_puIdDisc here once JME provides it.
+    wp = {
+        '2024': None,
+    }
+    if wp[year] is None:
+        return (j.pt > -1)
+
+    return (j.pt >= 50) | (j.puIdDisc > wp[year])
 
 
 def passJetID(jets, key, year='2024'):
@@ -236,34 +244,18 @@ def isGoodAK8(fj, year='2024'):
 
 def isGoodAK4(j, year):
 
-    # NanoAODv15: AK4 jets are PUPPI jets, so no pileup jet ID is applied.
     # Acceptance, jet ID and the two energy-fraction requirements follow the
     # Run 3 mono-jet analysis (AN-2023/206); the pT threshold is our own.
     mask = (
         (j.pt > 30)
         & (abs(j.eta) < 2.5)
         & passJetID(j, 'AK4PUPPI_Tight', year)
+        & passPileupJetID(j, year)
         & (j.muEF < 0.1)
         & (j.chEmEF < 0.4)
         )
 
     return mask
-
-
-def isSoftAK4(j, year):
-
-    def puId_cut_low_pt(jet_pt):
-        puId = (0.85-0.7)*(jet_pt-30)/(30-8) + 0.85
-        return puId
-
-    mask = (
-        (j.pt > 15) 
-        & (abs(j.eta) < 2.4) 
-        & ((j.jetId & 2) == 2)
-        & (j.puIdDisc > puId_cut_low_pt(j.pt))
-        )
-
-    return (mask&~(j.pt > 30))|isGoodAK4(j, year)
 
 
 ######
@@ -286,10 +278,10 @@ ids["isSoftMuon"] = isSoftMuon
 ids["isLooseTau"] = isLooseTau
 ids["isLoosePhoton"] = isLoosePhoton
 ids["isGoodAK4"] = isGoodAK4
-ids["isSoftAK4"] = isSoftAK4
 ids["isGoodAK15"] = isGoodAK15
 ids["isGoodAK8"] = isGoodAK8
 ids["passJetID"] = passJetID
+ids["passPileupJetID"] = passPileupJetID
 ids["isHEMJet"] = isHEMJet
 path = "decaf/analysis/data/" if "srv" in os.getcwd() else "data/"   ### to make it run with coffea4bees
 save(ids, f"{path}/ids.coffea")

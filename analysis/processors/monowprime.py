@@ -104,7 +104,7 @@ class AnalysisProcessor(processor.ProcessorABC):
 
         # Substrings matched against the dataset name (13.6 TeV naming, see data/process.py).
         # No signal sample is listed yet.
-        mc = ('Zto2Nu','WtoLNu','DYto2L','TTto','TQbar','TbarQ','TWminus','TbarWplus','WW','WZ','ZZ','QCD')
+        mc = ('Zto2Nu','WtoLNu','DYto2L','TTto','TBbarQ','TbarBQ','TWminus','TbarWplus','WW','WZ','ZZ','QCD')
         self._samples = {
             'sr':    mc + ('JetMET',),
             'wmcr':  mc + ('JetMET',),

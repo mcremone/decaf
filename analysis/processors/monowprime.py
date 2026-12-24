@@ -199,9 +199,9 @@ class AnalysisProcessor(processor.ProcessorABC):
                 hist.axis.Variable([0, self._TvsQCDwp[self._year], 1], name='TvsQCD', label='TvsQCD', flow=False),
                 storage=hist.storage.Weight(),
             ),
-            'nbtagL': hist.Hist(
+            'nbtagM': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
-                hist.axis.IntCategory([0, 1, 2, 3, 4, 5, 6], name='nbtagL', label='AK4 Number of UParT Loose b-tagged Jets'),
+                hist.axis.IntCategory([0, 1, 2, 3, 4, 5, 6], name='nbtagM', label='AK4 Number of UParT Medium b-tagged Jets'),
                 hist.axis.Variable([0, self._TvsQCDwp[self._year], 1], name='TvsQCD', label='TvsQCD', flow=False),
                 storage=hist.storage.Weight(),
             ),
@@ -506,7 +506,7 @@ class AnalysisProcessor(processor.ProcessorABC):
             & ak.all(j.metric_table(pho_loose) > 0.4, axis=2)
         )
         j['isiso'] = ak.all(j.metric_table(leading_fj) > 0.8, axis=2)
-        j['isbtagL'] = (j.btagUParTAK4B>btagWPs['loose'])
+        j['isbtagM'] = (j.btagUParTAK4B>btagWPs['medium'])
         
         j['T'] = ak.zip(
             {
@@ -519,12 +519,12 @@ class AnalysisProcessor(processor.ProcessorABC):
         j_good = j[j.isgood]
         j_clean = j_good[j_good.isclean]
         j_iso = j_clean[j_clean.isiso]
-        j_btagL = j_iso[j_iso.isbtagL]
+        j_btagM = j_iso[j_iso.isbtagM]
         j_ntot=ak.num(j, axis=1)
         j_ngood=ak.num(j_good, axis=1)
         j_nclean=ak.num(j_clean, axis=1)
         j_niso=ak.num(j_iso, axis=1)
-        j_nbtagL=ak.num(j_btagL, axis=1)
+        j_nbtagM=ak.num(j_btagM, axis=1)
         leading_j = ak.firsts(j_clean)
 
         ###
@@ -671,11 +671,11 @@ class AnalysisProcessor(processor.ProcessorABC):
             btagSFlight_correlatedUp, \
             btagSFlight_correlatedDown, \
             btagSFlight_uncorrelatedUp, \
-            btagSFlight_uncorrelatedDown  = get_btag_weight('upartak4',self._year,'loose').btag_weight(
+            btagSFlight_uncorrelatedDown  = get_btag_weight('upartak4',self._year,'medium').btag_weight(
                 j_iso.pt,
                 j_iso.eta,
                 j_iso.hadronFlavour,
-                j_iso.isbtagL
+                j_iso.isbtagM
             )
 
             if hasattr(events, "L1PreFiringWeight"): 
@@ -743,8 +743,8 @@ class AnalysisProcessor(processor.ProcessorABC):
         selection.add('isoneM', (e_nloose==0)&(mu_ntight==1)&(mu_nloose==1)&(tau_nloose==0)&(pho_nloose==0))
         selection.add('isoneE', (e_ntight==1)&(e_nloose==1)&(mu_nloose==0)&(tau_nloose==0)&(pho_nloose==0))
         #selection.add('leading_e_pt',(leading_e.pt>40))
-        selection.add('noextrab', (j_nbtagL==0))
-        selection.add('extrab', (j_nbtagL>0))
+        selection.add('noextrab', (j_nbtagM==0))
+        selection.add('extrab', (j_nbtagM>0))
         selection.add('fatjet', (fj_nclean>0))
         # Jet veto map: an event selection, to be evaluated on jets with the final energy corrections.
         selection.add('jetvetomap', passJetVetoMap(j, events.Muon, passJetID(j, 'AK4PUPPI_Tight', self._year), self._year))
@@ -803,7 +803,7 @@ class AnalysisProcessor(processor.ProcessorABC):
                     'fj1eta':                 leading_fj.eta,
                     'fj1phi':                 leading_fj.phi,
                     'njets':                  j_nclean,
-                    'nbtagL':                 j_nbtagL,
+                    'nbtagM':                 j_nbtagM,
                     'nfjclean':               fj_nclean,
                 }
                 if region in mT:

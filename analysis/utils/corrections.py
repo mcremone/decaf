@@ -248,21 +248,42 @@ def get_mu_tight_iso_sf (year, eta, pt):
     return get_mu_sf(year, "NUM_TightPFIso_DEN_TightID", eta, pt)
 
 ###
-# Muon scale and resolution (i.e. Rochester)
-# https://twiki.cern.ch/twiki/bin/view/CMS/RochcorMuon
+# Muon momentum scale and resolution (Muon POG, Run 3)
+# https://muon-wiki.docs.cern.ch/guidelines/corrections/ and https://muon-wiki.docs.cern.ch/code/ptcorr/
+# Applied with the Muon POG module MuonScaRe.py, copied unchanged into utils/ from
+# https://gitlab.cern.ch/cms-muonPOG/muonscarekit (scripts/MuonScaRe.py, commit 4d4bd9fd, 2026-06-22),
+# following its coffea example (scripts/apply_corrections_coffea.py).
+# Scale: data and simulation, both brought to the generator-level scale (POG recommendation).
+# Resolution: simulation only; the random smearing is reproducible (event, luminosity block, muon phi).
+# Derived for tight-ID, isolated muons with 26 < pT < 200 GeV: muons outside this range keep their pT.
+# Not included: the separate high-pT (> 200 GeV) scale correction recommended for Run 3, and the
+# high-pT resolution, which is work in progress for 2024.
+# variation: 'nominal', and in simulation 'scaleUp', 'scaleDown', 'resolutionUp', 'resolutionDown'.
 ###
 
-tag = 'roccor.Run2.v5'
-get_mu_rochester_sf = {}
-for year in ['2016postVFP', '2016preVFP', '2017','2018']:
-    if '2016postVFP' in year: 
-        fname = f'{path}/{tag}/RoccoR2016bUL.txt'
-    elif '2016preVFP' in year:  
-        fname = f'{path}/{tag}/RoccoR2016aUL.txt'
-    else:
-        fname = f'{path}/{tag}/RoccoR{year}UL.txt'
-    sfs = lookup_tools.txt_converters.convert_rochester_file(fname,loaduncs=True)
-    get_mu_rochester_sf[year] = lookup_tools.rochester_lookup.rochester_lookup(sfs)
+# The module is stored inside corrections.coffea, so that the processor does not need utils/ in its path.
+import cloudpickle
+import MuonScaRe
+cloudpickle.register_pickle_by_value(MuonScaRe)
+
+def get_mu_pt(year, mu, event, lumi, isData, variation='nominal'):
+    import contextlib, io
+    cset = correctionlib.CorrectionSet.from_file(pog_file('MUO', year, 'muon_scalesmearing.json.gz'))
+    # The module prints a message for every chunk with muons outside 26-200 GeV: silenced here.
+    with contextlib.redirect_stdout(io.StringIO()):
+        if isData:
+            return MuonScaRe.pt_scale(1, mu.pt, mu.eta, mu.phi, mu.charge, cset, nested=True)
+        pt_scaled = MuonScaRe.pt_scale(0, mu.pt, mu.eta, mu.phi, mu.charge, cset, nested=True)
+        pt = MuonScaRe.pt_resol(pt_scaled, mu.eta, mu.phi, mu.nTrackerLayers, event, lumi, cset, nested=True)
+        if variation == 'scaleUp':
+            return MuonScaRe.pt_scale_var(pt, mu.eta, mu.phi, mu.charge, 'up', cset, nested=True)
+        if variation == 'scaleDown':
+            return MuonScaRe.pt_scale_var(pt, mu.eta, mu.phi, mu.charge, 'dn', cset, nested=True)
+        if variation == 'resolutionUp':
+            return MuonScaRe.pt_resol_var(pt_scaled, pt, mu.eta, 'up', cset, nested=True)
+        if variation == 'resolutionDown':
+            return MuonScaRe.pt_resol_var(pt_scaled, pt, mu.eta, 'dn', cset, nested=True)
+    return pt
 
 
 ####
@@ -644,7 +665,7 @@ corrections = {
     'get_ttbar_weight':         get_ttbar_weight,
     'get_btag_weight':          BTagCorrector,
     'get_jec_stack':            get_jec_stack,
-    'get_mu_rochester_sf':      get_mu_rochester_sf,
+    'get_mu_pt':                get_mu_pt,
 }
 
 

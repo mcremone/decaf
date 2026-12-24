@@ -78,6 +78,9 @@ class AnalysisProcessor(processor.ProcessorABC):
             f'Regrouped_HF_{year}',
         ]
 
+        # Muon momentum scale and resolution variations (simulation). Each adds two passes: comment out for quick checks.
+        self._muon_variations = ['scale', 'resolution']
+
         # Per-event generator weights for theory variations: (label, NanoAOD branch, number
         # of entries used), following the Run 3 mono-jet analysis. One template per entry is
         # filled as '<label>_<index>', and combined into uncertainties when preparing the fit:
@@ -352,16 +355,29 @@ class AnalysisProcessor(processor.ProcessorABC):
         met = CorrectedMETFactory(met_name_map).build(met, type1_jets)
 
         ###
-        # One pass over the events for the nominal collections and, in simulation, one for each
-        # variation. A variation is applied to all jet collections and to the missing momentum together.
+        # Muon momentum scale (data and simulation) and resolution (simulation), with the Muon POG module.
+        # The corrected muon pT is not propagated to the missing transverse momentum.
         ###
 
-        shifts = [({"Jet": jets, "SubJet": subjets, "FatJet": fatjets, "PuppiMET": met}, None)]
+        get_mu_pt = self._corrections['get_mu_pt']
+        def correct_muons(variation='nominal'):
+            pt = get_mu_pt(self._year, events.Muon, events.event, events.luminosityBlock, isData, variation)
+            return ak.with_field(events.Muon, pt, 'pt')
+        muons = correct_muons()
+
+        ###
+        # One pass over the events for the nominal collections and, in simulation, one for each
+        # variation. A jet variation is applied to all jet collections and to the missing momentum together.
+        ###
+
+        nominal = {"Jet": jets, "SubJet": subjets, "FatJet": fatjets, "PuppiMET": met, "Muon": muons}
+        shifts = [(nominal, None)]
         if self._systematics and not isData:
             for variation in [f'JES_{source}' for source in self._jes_sources] + ['JER']:
                 for direction, label in [('up', 'Up'), ('down', 'Down')]:
                     shifts.append((
                         {
+                            **nominal,
                             "Jet": jets[variation][direction],
                             "SubJet": subjets[variation][direction],
                             "FatJet": fatjets[variation][direction],
@@ -370,9 +386,12 @@ class AnalysisProcessor(processor.ProcessorABC):
                         variation+label
                     ))
             shifts.extend([
-                ({"Jet": jets, "SubJet": subjets, "FatJet": fatjets, "PuppiMET": met.MET_UnclusteredEnergy.up}, "UESUp"),
-                ({"Jet": jets, "SubJet": subjets, "FatJet": fatjets, "PuppiMET": met.MET_UnclusteredEnergy.down}, "UESDown"),
+                ({**nominal, "PuppiMET": met.MET_UnclusteredEnergy.up}, "UESUp"),
+                ({**nominal, "PuppiMET": met.MET_UnclusteredEnergy.down}, "UESDown"),
             ])
+            for variation in self._muon_variations:
+                for label in ['Up', 'Down']:
+                    shifts.append(({**nominal, "Muon": correct_muons(variation+label)}, 'muon_'+variation+label))
         return processor.accumulate(self.process_shift(update(events, collections), name) for collections, name in shifts)
 
     def process_shift(self, events, shift_name):
@@ -406,7 +425,6 @@ class AnalysisProcessor(processor.ProcessorABC):
         get_mu_tight_id_sf       = self._corrections['get_mu_tight_id_sf']
         get_mu_loose_iso_sf      = self._corrections['get_mu_loose_iso_sf']
         get_mu_tight_iso_sf      = self._corrections['get_mu_tight_iso_sf']
-        get_mu_rochester_sf      = self._corrections['get_mu_rochester_sf'][self._year]
         get_met_xy_correction    = self._corrections['get_met_xy_correction']
         get_pu_weight            = self._corrections['get_pu_weight']    
         get_nlo_ewk_weight       = self._corrections['get_nlo_ewk_weight']    
@@ -440,29 +458,8 @@ class AnalysisProcessor(processor.ProcessorABC):
         #Initialize physics objects
         ###
 
+        # Muons carry the momentum scale and resolution corrections here (see process)
         mu = events.Muon
-        if isData:
-            k = get_mu_rochester_sf.kScaleDT(mu.charge, mu.pt, mu.eta, mu.phi)
-        else:
-            kspread = get_mu_rochester_sf.kSpreadMC(
-                mu.charge, 
-                mu.pt, 
-                mu.eta, 
-                mu.phi,
-                mu.matched_gen.pt
-            )
-            mc_rand = ak.unflatten(np.random.rand(ak.count(ak.flatten(mu.pt))), ak.num(mu.pt))
-            ksmear = get_mu_rochester_sf.kSmearMC(
-                mu.charge, 
-                mu.pt, 
-                mu.eta, 
-                mu.phi,
-                mu.nTrackerLayers, 
-                mc_rand
-            )
-            hasgen = ~np.isnan(ak.fill_none(events.Muon.matched_gen.pt, np.nan))
-            k = ak.where(hasgen, kspread, ksmear)
-        mu['pt'] = ak.where((mu.pt<200),k*mu.pt, mu.pt)
         mu['isloose'] = isLooseMuon(mu)
         mu['id_sf'] = ak.where(
             mu.isloose, 

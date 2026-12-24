@@ -1,7 +1,8 @@
 #!/usr/bin/env python
 ###
 # Creates metadata/<name>.json.gz: for each dataset, the list of its files, its cross section and
-# its number of events. To be run from the analysis folder, with a valid grid proxy (DAS needs it):
+# its number of events. To be run from the analysis folder, after sourcing env.sh (grid proxy for DAS,
+# and PYTHONPATH to find data/process.py):
 #   python macros/list.py -y 2024 -m 2024
 # One entry per dataset:
 #   simulation: the dataset name of data/process.py, e.g. TTto4Q_TuneCP5_13p6TeV_powheg-pythia8
@@ -12,7 +13,6 @@ import os
 import sys
 import shutil
 import uproot
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from data.process import *
 from optparse import OptionParser
 import json

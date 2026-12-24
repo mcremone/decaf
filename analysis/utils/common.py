@@ -1,6 +1,7 @@
 from coffea.util import save
 import numpy as np
 import os
+import correctionlib
 
 def sigmoid(x,a,b,c,d):
     """
@@ -19,6 +20,15 @@ def sigmoid(x,a,b,c,d):
 ## Jet selection as in the Run 3 mono-jet analysis (AN-2023/206): pT > 15 GeV,
 ## tight jet ID, (neEmEF + chEmEF) < 0.9, no PF muon within dR < 0.2.
 
+## The file is read here, once, when this script is executed: the map is stored inside
+## common.coffea with the function, and nothing is read when the processor runs.
+
+jetvetomaps = {
+    '2024': correctionlib.CorrectionSet.from_file(
+        '/cvmfs/cms-griddata.cern.ch/cat/metadata/JME/Run3-24CDEReprocessingFGHIPrompt-Summer24-NanoAODv15/latest/jetvetomaps.json.gz'
+    )['Summer24Prompt24_RunBCDEFGHI_V1'],
+}
+
 def passJetVetoMap(j, mu, tightid, year='2024'):
     """
     j: AK4 jets, mu: muons, tightid: per-jet mask of the tight jet ID.
@@ -26,15 +36,8 @@ def passJetVetoMap(j, mu, tightid, year='2024'):
     """
     import awkward as ak
     import numpy as np
-    import correctionlib
 
-    files = {
-        '2024': '/cvmfs/cms-griddata.cern.ch/cat/metadata/JME/Run3-24CDEReprocessingFGHIPrompt-Summer24-NanoAODv15/latest/jetvetomaps.json.gz',
-    }
-    maps = {
-        '2024': 'Summer24Prompt24_RunBCDEFGHI_V1',
-    }
-    vetomap = correctionlib.CorrectionSet.from_file(files[year])[maps[year]]
+    vetomap = jetvetomaps[year]
 
     counts = ak.num(j, axis=1)
     # The map is defined for |eta| < 5.191 and |phi| < pi.

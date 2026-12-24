@@ -5,6 +5,7 @@ import awkward as ak
 
 import numpy as np
 from coffea.jetmet_tools import CorrectionLibJECStack
+from coffea.jetmet_tools.correctionlib_adapters import CorrectionLibJEC, CorrectionLibJUNC, CorrectionLibJER
 
 from coffea.util import save, load
 import json
@@ -29,6 +30,15 @@ egm_year = {
 def pog_file(pog, year, filename):
     return f'/cvmfs/cms-griddata.cern.ch/cat/metadata/{pog}/{pog_campaign[year]}/latest/{filename}'
 
+###
+# Every input file is read here, once, when this script is executed. The functions below only use
+# the objects loaded at that point, which are stored with them inside corrections.coffea: nothing
+# is read from CVMFS or from this repository when the processor runs.
+# Consequence: corrections.coffea has to be produced again whenever one of the input files changes.
+# The only exception are the b-tagging efficiency maps, which are produced by the processor itself
+# and are read when the processor is created (see BTagCorrector).
+###
+
 def flat(x):
     return np.asarray(ak.flatten(x)).astype(np.float64), ak.num(x)
 
@@ -40,15 +50,14 @@ def flat(x):
 # from 160 to 600 GeV. Source and version: data/jsons/README.md
 ###
 
-def get_met_trig_weight(year, met, variation="central"):
-    files = {
-        '2024': f"{path}/jsons/METNoMu_trigger_sf_2024.json",
-    }
-    evaluator = correctionlib.CorrectionSet.from_file(files[year])
+met_trig_evaluator = {
+    '2024': correctionlib.CorrectionSet.from_file(f"{path}/jsons/METNoMu_trigger_sf_2024.json"),
+}
 
+def get_met_trig_weight(year, met, variation="central"):
     met = np.asarray(ak.fill_none(met, 0.)).astype(np.float64)
 
-    return evaluator["sf"].evaluate(year, variation, met)
+    return met_trig_evaluator[year]["sf"].evaluate(year, variation, met)
 
 ####
 # Electron ID scale factor
@@ -59,8 +68,13 @@ def get_met_trig_weight(year, met, variation="central"):
 # The impact-parameter cuts applied in ids.py are not covered by these scale factors (EGM).
 ####
 
+# electron.json.gz is used for the ID and for the reconstruction scale factors
+ele_evaluator = {
+    '2024': correctionlib.CorrectionSet.from_file(pog_file('EGM', '2024', 'electron.json.gz')),
+}
+
 def get_ele_id_sf(year, wp, eta, pt, valtype="sf"):
-    evaluator = correctionlib.CorrectionSet.from_file(pog_file('EGM', year, 'electron.json.gz'))
+    evaluator = ele_evaluator[year]
 
     flateta, counts = flat(eta)
     flatpt, _ = flat(ak.where((pt<10.), ak.full_like(pt,10.), pt))
@@ -85,16 +99,15 @@ def get_ele_tight_id_sf (year, eta, pt):
 # Source and version: data/jsons/README.md
 ####
 
-def get_ele_trig_weight(year, eta, pt, variation="central"):
-    files = {
-        '2024': f"{path}/jsons/electron_trigger_sf_2024.json",
-    }
-    evaluator = correctionlib.CorrectionSet.from_file(files[year])
+ele_trig_evaluator = {
+    '2024': correctionlib.CorrectionSet.from_file(f"{path}/jsons/electron_trigger_sf_2024.json"),
+}
 
+def get_ele_trig_weight(year, eta, pt, variation="central"):
     eta = np.asarray(ak.fill_none(eta, 0.)).astype(np.float64)
     pt = np.asarray(ak.fill_none(pt, 40.)).astype(np.float64)
 
-    return evaluator["sf"].evaluate(year, variation, pt, eta)
+    return ele_trig_evaluator[year]["sf"].evaluate(year, variation, pt, eta)
 
 
 ####
@@ -105,7 +118,7 @@ def get_ele_trig_weight(year, eta, pt, variation="central"):
 ####
 
 def get_ele_reco_sf_below20(year, eta, pt):
-    evaluator = correctionlib.CorrectionSet.from_file(pog_file('EGM', year, 'electron.json.gz'))
+    evaluator = ele_evaluator[year]
 
     flateta, counts = flat(eta)
     pt = ak.where((pt<10.), ak.full_like(pt,10.), pt)
@@ -117,7 +130,7 @@ def get_ele_reco_sf_below20(year, eta, pt):
 
 
 def get_ele_reco_sf_above20(year, eta, pt):
-    evaluator = correctionlib.CorrectionSet.from_file(pog_file('EGM', year, 'electron.json.gz'))
+    evaluator = ele_evaluator[year]
 
     flateta, counts = flat(eta)
     pt = ak.where((pt<20.), ak.full_like(pt,20.), pt)
@@ -137,8 +150,12 @@ def get_ele_reco_sf_above20(year, eta, pt):
 # MUO: systematic uncertainties correlated among data-taking periods, statistical ones uncorrelated.
 ####
 
+mu_evaluator = {
+    '2024': correctionlib.CorrectionSet.from_file(pog_file('MUO', '2024', 'muon_Z.json.gz')),
+}
+
 def get_mu_sf(year, key, eta, pt, valtype="nominal"):
-    evaluator = correctionlib.CorrectionSet.from_file(pog_file('MUO', year, 'muon_Z.json.gz'))
+    evaluator = mu_evaluator[year]
 
     flateta, counts = flat(eta)
     flateta = np.clip(flateta, -2.399, 2.399)
@@ -187,8 +204,12 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from libs import MuonScaRe
 cloudpickle.register_pickle_by_value(MuonScaRe)
 
+mu_pt_evaluator = {
+    '2024': correctionlib.CorrectionSet.from_file(pog_file('MUO', '2024', 'muon_scalesmearing.json.gz')),
+}
+
 def get_mu_pt_sf(year):
-    return MuonScaRe, correctionlib.CorrectionSet.from_file(pog_file('MUO', year, 'muon_scalesmearing.json.gz'))
+    return MuonScaRe, mu_pt_evaluator[year]
 
 
 ####
@@ -198,11 +219,13 @@ def get_mu_pt_sf(year):
 # with the recommended 69.2 mb inelastic cross section.
 ####
 #trueint = events.Pileup.nTrueInt
+pu_evaluator = {
+    '2024': correctionlib.CorrectionSet.from_file(pog_file('LUM', '2024', 'puWeights_BCDEFGHI.json.gz')),
+}
+
 def get_pu_weight(year, trueint, variation='nominal'):
-    files = {'2024': 'puWeights_BCDEFGHI.json.gz'}
     correction = {'2024': 'Collisions24_BCDEFGHI_goldenJSON'}
-    evaluator = correctionlib.CorrectionSet.from_file(pog_file('LUM', year, files[year]))
-    weight = evaluator[correction[year]].evaluate(np.asarray(trueint).astype(np.float64), variation)
+    weight = pu_evaluator[year][correction[year]].evaluate(np.asarray(trueint).astype(np.float64), variation)
 
     return weight
 
@@ -216,6 +239,8 @@ def get_pu_weight(year, trueint, variation='nominal'):
 # Source and version: data/jsons/README.md
 ###
 
+nlo_ewk_evaluator = correctionlib.CorrectionSet.from_file(f"{path}/jsons/nlo_kfactor_13p6.json")
+
 def get_nlo_ewk_weight(process, boson_pt, variation="central"):
     correction = {
         'dy': 'nlo_kfactor_ewk_ptv_zjets',
@@ -223,11 +248,10 @@ def get_nlo_ewk_weight(process, boson_pt, variation="central"):
         'z':  'nlo_kfactor_ewk_ptv_zjets',
         'a':  'nlo_kfactor_ewk_ptv_gjets',
     }
-    evaluator = correctionlib.CorrectionSet.from_file(f"{path}/jsons/nlo_kfactor_13p6.json")
 
     boson_pt = np.asarray(ak.fill_none(boson_pt, 0.)).astype(np.float64)
 
-    return evaluator[correction[process]].evaluate("13p6", variation, boson_pt)
+    return nlo_ewk_evaluator[correction[process]].evaluate("13p6", variation, boson_pt)
 
 
 
@@ -248,9 +272,25 @@ correctionlib_keys = {
     "btagDeepFlavB" : "deepJet"
 }
 
+# https://btv-wiki.docs.cern.ch/ScaleFactors/Run3Summer24/
+# btagging.json.gz, fixed working point scale factors for UParTAK4 (the only tagger supported in Summer24):
+#   UParTAK4_light  : light (udsg) jets
+#   UParTAK4_mujets : b and c jets, from muon-enriched QCD events
+#   UParTAK4_comb   : b and c jets, mujets combined with ttbar events. BTV: not to be used by
+#                     measurements overlapping with its ttbar phase space (e-mu >= 2 jets, e/mu == 4 jets).
+# The single-lepton control regions of this analysis overlap with that phase space,
+# so the mujets scale factors are used for b and c jets.
+# Uncertainties: up/down_correlated (systematic) and up/down_uncorrelated (statistical)
+# are to be correlated/decorrelated between data-taking years.
+btag_sf_evaluator = {
+    '2024': correctionlib.CorrectionSet.from_file(pog_file('BTV', '2024', 'btagging.json.gz')),
+}
+
 class BTagCorrector:
 
-    def __init__(self, tagger, year, workingpoint, dataset):
+    # To be created once, when the processor is created (not for every chunk of events): __init__ reads
+    # the file with the b-tagging efficiency maps, which then travel inside the pickled processor.
+    def __init__(self, tagger, year, workingpoint):
         self._year = year
 
         wp = {}
@@ -264,56 +304,44 @@ class BTagCorrector:
         # NanoAOD discriminator of each tagger
         self.algo = {'upartak4': 'btagUParTAK4B'}[tagger]
 
-        # https://btv-wiki.docs.cern.ch/ScaleFactors/Run3Summer24/
-        # btagging.json.gz, fixed working point scale factors for UParTAK4 (the only tagger supported in Summer24):
-        #   UParTAK4_light  : light (udsg) jets
-        #   UParTAK4_mujets : b and c jets, from muon-enriched QCD events
-        #   UParTAK4_comb   : b and c jets, mujets combined with ttbar events. BTV: not to be used by
-        #                     measurements overlapping with its ttbar phase space (e-mu >= 2 jets, e/mu == 4 jets).
-        # The single-lepton control regions of this analysis overlap with that phase space,
-        # so the mujets scale factors are used for b and c jets.
-        # Uncertainties: up/down_correlated (systematic) and up/down_uncorrelated (statistical)
-        # are to be correlated/decorrelated between data-taking years.
-        self.sf = correctionlib.CorrectionSet.from_file(pog_file('BTV', year, 'btagging.json.gz'))
+        # Scale factors, loaded above
+        self.sf = btag_sf_evaluator[year]
 
         # b-tagging efficiencies in simulation: one map per dataset, produced by running the analysis
         # processor in 'btag' mode, so that they are derived in the phase space of the analysis (BTV).
         # That mode fills the signal regions only; if there are several, they are added together here.
-        # They are stored in the format of the BTV example: a correction named <tagger>_efficiency with
-        # inputs working point (L, M, ...), hadron flavour (0, 4, 5), |eta| and pT. Empty bins get efficiency 0.
+        # The maps of all the datasets in the file are loaded. They are stored in the format of the BTV
+        # example: one correction per dataset, named as the dataset, with inputs working point (L, M, ...),
+        # hadron flavour (0, 4, 5), |eta| and pT. Empty bins get efficiency 0.
         files = {
             '2024': 'btageff2024.merged',
         }
-        filename = f'{path}/../hists/'+files[year]
-        btag_file = load(filename)['btageff']
-        if dataset not in btag_file:
-            raise KeyError(f"No b-tagging efficiency map for dataset '{dataset}' in {filename}: run the processor in 'btag' mode on it first")
-        btag = btag_file[dataset][{'region': sum}]
-        pt_edges = [float(x) for x in btag.axes['pt'].edges]
-        abseta_edges = [float(x) for x in btag.axes['abseta'].edges]
-        wp_content = []
-        for name in btag.axes['wp']:
-            flav_content = []
-            for flav in [0, 4, 5]:
-                passed = btag[{'wp': name, 'btag': 'pass', 'flavor': hist.loc(flav)}].values()
-                total = btag[{'wp': name, 'btag': sum, 'flavor': hist.loc(flav)}].values()
-                eff = np.where(total > 0, passed/np.maximum(total, 1e-12), 0.)   # axes: pt, abseta
-                abseta_content = [
-                    {"nodetype": "binning", "input": "pt", "edges": pt_edges, "flow": "clamp",
-                     "content": [float(eff[ipt, ieta]) for ipt in range(len(pt_edges)-1)]}
-                    for ieta in range(len(abseta_edges)-1)
-                ]
-                flav_content.append({"key": flav, "value": {
-                    "nodetype": "binning", "input": "abseta", "edges": abseta_edges, "flow": "clamp",
-                    "content": abseta_content}})
-            wp_content.append({"key": wp[name], "value": {"nodetype": "category", "input": "flav", "content": flav_content}})
-        effname = correctionlib_keys[self.algo]+'_efficiency'
-        self.eff = correctionlib.CorrectionSet.from_string(json.dumps({
-            "schema_version": 2,
-            "description": "MC b-tagging efficiency maps",
-            "corrections": [{
+        self._filename = f'{path}/../hists/'+files[year]
+        btag_file = load(self._filename)['btageff']
+        maps = []
+        for dataset in btag_file:
+            btag = btag_file[dataset][{'region': sum}]
+            pt_edges = [float(x) for x in btag.axes['pt'].edges]
+            abseta_edges = [float(x) for x in btag.axes['abseta'].edges]
+            wp_content = []
+            for name in btag.axes['wp']:
+                flav_content = []
+                for flav in [0, 4, 5]:
+                    passed = btag[{'wp': name, 'btag': 'pass', 'flavor': hist.loc(flav)}].values()
+                    total = btag[{'wp': name, 'btag': sum, 'flavor': hist.loc(flav)}].values()
+                    eff = np.where(total > 0, passed/np.maximum(total, 1e-12), 0.)   # axes: pt, abseta
+                    abseta_content = [
+                        {"nodetype": "binning", "input": "pt", "edges": pt_edges, "flow": "clamp",
+                         "content": [float(eff[ipt, ieta]) for ipt in range(len(pt_edges)-1)]}
+                        for ieta in range(len(abseta_edges)-1)
+                    ]
+                    flav_content.append({"key": flav, "value": {
+                        "nodetype": "binning", "input": "abseta", "edges": abseta_edges, "flow": "clamp",
+                        "content": abseta_content}})
+                wp_content.append({"key": wp[name], "value": {"nodetype": "category", "input": "flav", "content": flav_content}})
+            maps.append({
                 "version": 1,
-                "name": effname,
+                "name": dataset,
                 "inputs": [
                     {"name": "wp", "type": "string"},
                     {"name": "flav", "type": "int"},
@@ -322,12 +350,23 @@ class BTagCorrector:
                 ],
                 "output": {"name": "efficiency", "type": "real"},
                 "data": {"nodetype": "category", "input": "wp", "content": wp_content},
-            }],
-        }))[effname]
+            })
+        evaluator = correctionlib.CorrectionSet.from_string(json.dumps({
+            "schema_version": 2,
+            "description": "MC b-tagging efficiency maps, one per dataset",
+            "corrections": maps,
+        }))
+        self._eff = {dataset: evaluator[dataset] for dataset in btag_file}
+
+    # Efficiency map of one dataset, to hand to compute_btag_event_weight_multi_wp
+    def eff(self, dataset):
+        if dataset not in self._eff:
+            raise KeyError(f"No b-tagging efficiency map for dataset '{dataset}' in {self._filename}: run the processor in 'btag' mode on it, then create the processor again")
+        return self._eff[dataset]
 
     # The two methods below are copied from the BTV example (see the header above), indented to live in this
     # class and with two lines changed, marked CHANGED. Call, with the attributes set in __init__:
-    #   btag.compute_btag_event_weight_multi_wp(jets, btag.algo, btag.sf, btag.eff, [btag.wp], variation_heavy, variation_light)
+    #   btag.compute_btag_event_weight_multi_wp(jets, btag.algo, btag.sf, btag.eff(dataset), [btag.wp], variation_heavy, variation_light)
     # jets: the jets whose b-tag decision is used in the analysis. Returns one weight per event.
 
     @staticmethod
@@ -563,13 +602,20 @@ jerc_file = {
     'AK8PFPuppi': 'fatJet_jerc.json.gz',
 }
 
+# One file per jet collection, with the energy scale, its uncertainty sources and the resolution
+jerc_evaluator = {
+    '2024': {
+        jet_type: correctionlib.CorrectionSet.from_file(pog_file('JME', '2024', filename))
+        for jet_type, filename in jerc_file.items()
+    },
+}
+
 class JERScaleFactor:
     # The 2024 files store the resolution scale factor and its fractional uncertainty as
     # two corrections (ScaleFactor, SFUncertainty), while coffea's own adapter expects a
     # single correction with a nom/up/down input. This class returns what coffea needs:
     # one row per jet with (nominal, up, down), where up/down = SF * (1 +/- SFUncertainty).
-    def __init__(self, filename, tag, jet_type):
-        evaluator = correctionlib.CorrectionSet.from_file(filename)
+    def __init__(self, evaluator, tag, jet_type):
         self._sf = evaluator[f'{tag}_MC_ScaleFactor_{jet_type}']
         self._unc = evaluator[f'{tag}_MC_SFUncertainty_{jet_type}']
         self.signature = [i.name for i in self._sf.inputs]
@@ -584,23 +630,20 @@ class JERScaleFactor:
         )
 
 def get_jec_stack(year, jet_type='AK4PFPuppi', isData=False, unc_sources=('Total',)):
-    filename = pog_file('JME', year, jerc_file[jet_type])
-    stack = CorrectionLibJECStack.from_file(
-        filename,
-        jec_tag=jec_tag[year],
-        data_type='DATA' if isData else 'MC',
-        jet_type=jet_type,
-        jec_level='L1L2L3Res',
-        unc_sources=None if isData else list(unc_sources),
-        jer_tag=None if isData else jer_tag[year],
-    )
+    # Same as coffea's CorrectionLibJECStack.from_file, which opens the file every time it is called,
+    # but starting from the file loaded above; the resolution scale factor goes through JERScaleFactor.
+    evaluator = jerc_evaluator[year][jet_type]
+    data_type = 'DATA' if isData else 'MC'
+    jec = CorrectionLibJEC(evaluator.compound[f'{jec_tag[year]}_{data_type}_L1L2L3Res_{jet_type}'])
     if isData:
-        return stack
+        return CorrectionLibJECStack(jec=jec)
     return CorrectionLibJECStack(
-        jec=stack.jec,
-        junc=stack.junc,
-        jer=stack.jer,
-        jersf=JERScaleFactor(filename, jer_tag[year], jet_type),
+        jec=jec,
+        junc=CorrectionLibJUNC([
+            (source, evaluator[f'{jec_tag[year]}_MC_{source}_{jet_type}']) for source in unc_sources
+        ]),
+        jer=CorrectionLibJER(evaluator[f'{jer_tag[year]}_MC_PtResolution_{jet_type}']),
+        jersf=JERScaleFactor(evaluator, jer_tag[year], jet_type),
     )
 
 

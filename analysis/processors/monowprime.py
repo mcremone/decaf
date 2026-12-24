@@ -143,6 +143,12 @@ class AnalysisProcessor(processor.ProcessorABC):
         self._ids = ids
         self._common = common
 
+        # b-tagging scale factors and efficiency maps of all the datasets. Created here, so that the file
+        # with the maps is read once, when the processor is created, and its content is pickled with the
+        # processor. Not needed in 'btag' mode, which is the one producing that file.
+        if self._mode == 'analysis':
+            self._btag = self._corrections['get_btag_weight']('upartak4', self._year, 'medium')
+
         self.make_btag_output = lambda: {
             'btageff': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
@@ -471,7 +477,6 @@ class AnalysisProcessor(processor.ProcessorABC):
         get_mu_tight_iso_sf      = self._corrections['get_mu_tight_iso_sf']
         get_pu_weight            = self._corrections['get_pu_weight']    
         get_nlo_ewk_weight       = self._corrections['get_nlo_ewk_weight']    
-        get_btag_weight      = self._corrections['get_btag_weight']
         
         isLooseElectron = self._ids['isLooseElectron'] 
         isTightElectron = self._ids['isTightElectron'] 
@@ -792,10 +797,11 @@ class AnalysisProcessor(processor.ProcessorABC):
 
             # Event weight from the BTV scale factors and the simulated efficiencies, for all the jets whose
             # b-tag decision is used (j_iso). b/c and light-flavour scale factors are varied separately.
-            btag = get_btag_weight('upartak4',self._year,'medium',dataset)
+            btag = self._btag
+            btag_eff = btag.eff(dataset)
             def btag_weight(variation_heavy='central', variation_light='central'):
                 return ak.to_numpy(btag.compute_btag_event_weight_multi_wp(
-                    j_iso, btag.algo, btag.sf, btag.eff, [btag.wp], variation_heavy, variation_light
+                    j_iso, btag.algo, btag.sf, btag_eff, [btag.wp], variation_heavy, variation_light
                 ))
             btagSF = btag_weight()
             # One data-taking period: simple up/down variations, one nuisance for b/c jets and one for light jets (BTV).

@@ -2,6 +2,7 @@ import numpy as np
 from coffea.util import save
 import awkward as ak
 import os
+import correctionlib
 
 ######
 ## Electron
@@ -159,6 +160,14 @@ def isLoosePhoton(pho):
 ######
 
 
+## The file is read here, once, when this script is executed: its content is stored inside
+## ids.coffea with the functions, and nothing is read when the processor runs.
+jet_ids = {
+    '2024': correctionlib.CorrectionSet.from_file(
+        '/cvmfs/cms-griddata.cern.ch/cat/metadata/JME/Run3-24CDEReprocessingFGHIPrompt-Summer24-NanoAODv15/latest/jetid.json.gz'
+    ),
+}
+
 def passJetID(jets, key, year='2024'):
     """
     Jet ID for NanoAODv15, where Jet_jetId and FatJet_jetId are no longer stored.
@@ -168,12 +177,8 @@ def passJetID(jets, key, year='2024'):
     """
     import awkward as ak
     import numpy as np
-    import correctionlib
 
-    files = {
-        '2024': '/cvmfs/cms-griddata.cern.ch/cat/metadata/JME/Run3-24CDEReprocessingFGHIPrompt-Summer24-NanoAODv15/latest/jetid.json.gz',
-    }
-    jet_id = correctionlib.CorrectionSet.from_file(files[year])[key]
+    jet_id = jet_ids[year][key]
 
     counts = ak.num(jets, axis=1)
     def flat(x, dtype):

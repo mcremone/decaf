@@ -59,6 +59,30 @@ def passJetVetoMap(j, mu, tightid, year='2024'):
 
 
 #########
+## Pileup jet ID
+## https://cms-jme-jmar.docs.cern.ch/recommendations/pileup/pileup_jet_id/
+## Run 3 (AK4 PUPPI): Jet_puIdDisc in NanoAODv15 stores the 133X Winter24
+## PuppiV18 discriminator, but working points and scale factors are still in
+## progress and the Run 2 CHS prescription must not be used.
+## When available: apply to JEC-corrected AK4 jets with pT < 50 GeV only, with
+## the same working point in data and simulation.
+## To be called in the processor, on jets with the final energy corrections applied.
+
+
+def passPileupJetID(j, year='2024'):
+
+    # PLACEHOLDER: no working point is available for 2024, so every jet passes.
+    # Set the threshold on Jet_puIdDisc here once JME provides it.
+    wp = {
+        '2024': None,
+    }
+    if wp[year] is None:
+        return (j.pt > -1)
+
+    return (j.pt >= 50) | (j.puIdDisc > wp[year])
+
+
+#########
 ## BTag wp
 ## 2024 (Summer24): only the UParTAK4 tagger is supported by BTV.
 ## https://btv-wiki.docs.cern.ch/ScaleFactors/Run3Summer24/
@@ -82,6 +106,7 @@ common = {}
 common['match'] = match
 common['sigmoid'] = sigmoid
 common['passJetVetoMap'] = passJetVetoMap
+common['passPileupJetID'] = passPileupJetID
 common['btagWPs'] = btagWPs
 path = "decaf/analysis/data/" if "srv" in os.getcwd() else "data/"   ### to make it run with coffea4bees
 save(common, f'{path}/common.coffea')

@@ -175,30 +175,6 @@ def isGoodAK15(fj):
 ## For Jet ID flags, bit1 is Loose (always false in 2017 since it does not
 ## exist), bit2 is Tight, bit3 is TightLepVeto. The POG recommendation is to
 ## use Tight Jet ID as the standard Jet ID.
-######
-## PileupJetID
-## https://cms-jme-jmar.docs.cern.ch/recommendations/pileup/pileup_jet_id/
-## Run 3 (AK4 PUPPI): Jet_puIdDisc in NanoAODv15 stores the 133X Winter24
-## PuppiV18 discriminator, but working points and scale factors are still in
-## progress and the Run 2 CHS prescription must not be used.
-## When available: apply to JEC-corrected AK4 jets with pT < 50 GeV only, with
-## the same working point in data and simulation.
-######
-
-
-def passPileupJetID(j, year='2024'):
-
-    # PLACEHOLDER: no working point is available for 2024, so every jet passes.
-    # Set the threshold on Jet_puIdDisc here once JME provides it.
-    wp = {
-        '2024': None,
-    }
-    if wp[year] is None:
-        return (j.pt > -1)
-
-    return (j.pt >= 50) | (j.puIdDisc > wp[year])
-
-
 def passJetID(jets, key, year='2024'):
     """
     Jet ID for NanoAODv15, where Jet_jetId and FatJet_jetId are no longer stored.
@@ -250,7 +226,6 @@ def isGoodAK4(j, year):
         (j.pt > 30)
         & (abs(j.eta) < 2.5)
         & passJetID(j, 'AK4PUPPI_Tight', year)
-        & passPileupJetID(j, year)
         & (j.muEF < 0.1)
         & (j.chEmEF < 0.4)
         )
@@ -281,7 +256,6 @@ ids["isGoodAK4"] = isGoodAK4
 ids["isGoodAK15"] = isGoodAK15
 ids["isGoodAK8"] = isGoodAK8
 ids["passJetID"] = passJetID
-ids["passPileupJetID"] = passPileupJetID
 ids["isHEMJet"] = isHEMJet
 path = "decaf/analysis/data/" if "srv" in os.getcwd() else "data/"   ### to make it run with coffea4bees
 save(ids, f"{path}/ids.coffea")

@@ -329,6 +329,7 @@ class AnalysisProcessor(processor.ProcessorABC):
         isGoodAK4       = self._ids['isGoodAK4']       
         passJetID       = self._ids['passJetID']
         passJetVetoMap  = self._common['passJetVetoMap']
+        passPileupJetID = self._common['passPileupJetID']
         isGoodAK8       = self._ids['isGoodAK8']       
         isHEMJet        = self._ids['isHEMJet']        
         
@@ -497,7 +498,8 @@ class AnalysisProcessor(processor.ProcessorABC):
         leading_fj = ak.firsts(fj_clean)
 
         j = events.Jet
-        j['isgood'] = isGoodAK4(j, self._year)
+        # The pileup jet ID is to be evaluated on jets with the final energy corrections (placeholder: no 2024 working point yet).
+        j['isgood'] = isGoodAK4(j, self._year) & passPileupJetID(j, self._year)
         j['isHEM'] = isHEMJet(j)
         j['isclean'] = (
             ak.all(j.metric_table(mu_loose) > 0.4, axis=2)

@@ -32,7 +32,6 @@ class AnalysisProcessor(processor.ProcessorABC):
 
     lumiMasks = {
         # https://twiki.cern.ch/twiki/bin/view/CMS/PdmVRun3Analysis
-        # Not stored in the repository: run data/jsons/get_golden_json_2024.sh once.
         '2024': LumiMask("data/jsons/Cert_Collisions2024_378981_386951_Golden.json"),
     }
 

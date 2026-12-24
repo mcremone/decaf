@@ -442,7 +442,6 @@ class AnalysisProcessor(processor.ProcessorABC):
         get_mu_tight_id_sf       = self._corrections['get_mu_tight_id_sf']
         get_mu_loose_iso_sf      = self._corrections['get_mu_loose_iso_sf']
         get_mu_tight_iso_sf      = self._corrections['get_mu_tight_iso_sf']
-        get_met_xy_correction    = self._corrections['get_met_xy_correction']
         get_pu_weight            = self._corrections['get_pu_weight']    
         get_nlo_ewk_weight       = self._corrections['get_nlo_ewk_weight']    
         get_btag_weight      = self._corrections['get_btag_weight']
@@ -465,11 +464,8 @@ class AnalysisProcessor(processor.ProcessorABC):
         #Initialize global quantities (MET ecc.)
         ###
 
-        npv = events.PV.npvsGood
-        run = events.run
         calomet = events.CaloMET
         met = events.PuppiMET
-        met['pt'] , met['phi'] = get_met_xy_correction(self._year, npv, run, met.pt, met.phi, isData)
 
         ###
         #Initialize physics objects

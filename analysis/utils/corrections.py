@@ -288,17 +288,6 @@ def get_pu_weight(year, trueint, variation='nominal'):
 
 
 ####
-# XY MET Correction
-# https://cms-jme-jmar.docs.cern.ch/recommendations/met/corrections/
-# No xy correction is provided for 2024: the inputs are returned unchanged.
-####
-
-def XY_MET_Correction(year, npv, run, pt, phi, isData):
-
-    return pt, phi
-
-
-####
 # Jet
 # https://gitlab.cern.ch/cms-nanoAOD/jsonpog-integration/-/tree/master/POG/JME
 ####
@@ -644,7 +633,6 @@ corrections = {
     'get_mu_loose_iso_sf':      get_mu_loose_iso_sf,
     'get_mu_tight_iso_sf':      get_mu_tight_iso_sf,
     'get_mu_trig_weight':       get_mu_trig_weight,
-    'get_met_xy_correction':    XY_MET_Correction,
     'get_pu_weight':            get_pu_weight,
     'get_nlo_ewk_weight':       get_nlo_ewk_weight,
     'get_ttbar_weight':         get_ttbar_weight,

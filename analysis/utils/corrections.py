@@ -188,26 +188,6 @@ def get_pho_loose_id_sf(year, eta, pt):
 #    return ak.unflatten(weight, counts=counts)
 
 
-####
-# Photon Trigger weight
-# Copy from previous decaf version
-####
-
-def get_pho_trig_weight(year, pt):
-    pho_trig_files = {
-        '2016postVFP': f"{path}/trigger_eff/photonTriggerEfficiency_photon_TH1F.root:hden_photonpt_clone_passed",
-        '2016preVFP': f"{path}/trigger_eff/photonTriggerEfficiency_photon_TH1F.root:hden_photonpt_clone_passed",
-        "2017": f"{path}/trigger_eff/photonTriggerEfficiency_photon_TH1F.root:hden_photonpt_clone_passed",
-        "2018": f"{path}/trigger_eff/photonTriggerEfficiency_photon_TH1F.root:hden_photonpt_clone_passed"
-    }
-
-    corr = convert.from_uproot_THx(pho_trig_files[year])
-    evaluator = corr.to_evaluator()
-
-    return evaluator.evaluate(eta, pt)
-
-
-
 # https://gitlab.cern.ch/cms-muonPOG/muonefficiencies/-/tree/master/Run2/UL
 
 ####
@@ -627,7 +607,6 @@ corrections = {
     #'get_ele_reco_err_above20': get_ele_reco_err_above20,
     'get_pho_loose_id_sf':      get_pho_loose_id_sf,
     'get_pho_tight_id_sf':      get_pho_tight_id_sf,
-    'get_pho_trig_weight':      get_pho_trig_weight,
     'get_mu_loose_id_sf':       get_mu_loose_id_sf,
     'get_mu_tight_id_sf':       get_mu_tight_id_sf,
     'get_mu_loose_iso_sf':      get_mu_loose_iso_sf,

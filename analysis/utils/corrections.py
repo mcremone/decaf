@@ -299,24 +299,26 @@ def XY_MET_Correction(year, npv, run, pt, phi, isData):
 
 
 ###
-# V+jets NLO k-factors
-# Only use nlo ewk sf
+# V+jets NLO electroweak corrections
+# Applied to the V+jets samples generated at NLO in QCD, as a function of the
+# generator-level boson pT (150-1250 GeV). Taken from the Run 3 mono-jet analysis
+# (AN-2023/206, "Higher-order reweighting for V+jets"), which uses the corrections of
+# Lindert et al. (arXiv:1705.04664) and states they remain valid at 13.6 TeV.
+# Source and version: data/jsons/README.md
 ###
 
-def get_nlo_ewk_weight(process, boson_pt):
-    nlo_ewk_hists = {
-        'dy': f"{path}/vjets_SFs/merged_kfactors_zjets.root:kfactor_monojet_ewk",
-        'w': f"{path}/vjets_SFs/merged_kfactors_wjets.root:kfactor_monojet_ewk",
-        'z': f"{path}/vjets_SFs/merged_kfactors_zjets.root:kfactor_monojet_ewk",
-        'a': f"{path}/vjets_SFs/merged_kfactors_gjets.root:kfactor_monojet_ewk"
+def get_nlo_ewk_weight(process, boson_pt, variation="central"):
+    correction = {
+        'dy': 'nlo_kfactor_ewk_ptv_zjets',
+        'w':  'nlo_kfactor_ewk_ptv_wjets',
+        'z':  'nlo_kfactor_ewk_ptv_zjets',
+        'a':  'nlo_kfactor_ewk_ptv_gjets',
     }
-    boson_pt = ak.fill_none(boson_pt, 0.)
-    boson_pt = ak.where((boson_pt<150.01), ak.full_like(boson_pt,150.01), boson_pt)
-    boson_pt = ak.where((boson_pt>1249.99), ak.full_like(boson_pt,1249.99), boson_pt)
-    corr = convert.from_uproot_THx(nlo_ewk_hists[process])
-    evaluator = corr.to_evaluator()
-    weight = evaluator.evaluate(boson_pt)
-    return weight
+    evaluator = correctionlib.CorrectionSet.from_file(f"{path}/jsons/nlo_kfactor_13p6.json")
+
+    boson_pt = np.asarray(ak.fill_none(boson_pt, 0.)).astype(np.float64)
+
+    return evaluator[correction[process]].evaluate("13p6", variation, boson_pt)
 
 ###
 # V+jets NNLO weights

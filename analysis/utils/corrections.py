@@ -300,6 +300,230 @@ def get_nlo_ewk_weight(process, boson_pt, variation="central"):
 from coffea.lookup_tools.correctionlib_wrapper import correctionlib_wrapper
 from coffea.lookup_tools.dense_lookup import dense_lookup
 
+###
+# b-tagging event weight (BTV POG, fixed working point scale factors, "Method 1a")
+# https://btv-wiki.docs.cern.ch/PerformanceCalibration/fixedWPSFRecommendations/
+# The three items below (correctionlib_keys, validate_efficiency_map, compute_btag_event_weight_multi_wp)
+# are copied from the BTV example lib/btag_sf.py (https://gitlab.cern.ch/cms-analysis-corrections/BTV/examples,
+# branch latest, commit 80c3d9ae, 2026-04-14), unchanged except for one line, marked CHANGED.
+###
+
+# Dictionary mapping NanoAOD btag algorithm names to the corresponding keys in the correctionlib CorrectionSet
+correctionlib_keys = {
+    "btagUParTAK4B" : "UParTAK4",
+    "btagPNetB" : "particleNet",
+    "btagRobustParTAK4B" : "robustParticleTransformer",
+    "btagDeepFlavB" : "deepJet"
+}
+
+def validate_efficiency_map(efficiency_map : correctionlib.Correction) -> None:
+    '''
+    Validates that efficiency_map is compatible with the expected call signature:
+        efficiency_map.evaluate(wp, jetflav, jetabseta, jetpt)
+    where wp is a string, jetflav is an int, and jetabseta and jetpt are floats (reals).
+
+    Args:
+        efficiency_map: object to validate, expected to be a correctionlib.Correction
+            with inputs [string, int, real, real].
+
+    Raises:
+        TypeError: if efficiency_map has no callable evaluate() method or no inputs attribute.
+        ValueError: if the number or types of inputs are incompatible with the expected signature.
+    '''
+    if not callable(getattr(efficiency_map, "evaluate", None)):
+        raise TypeError(
+            "efficiency_map must have a callable 'evaluate' method. "
+            f"Got object of type {type(efficiency_map).__name__!r} with no such method."
+        )
+
+    inputs = getattr(efficiency_map, "inputs", None)
+    if inputs is None:
+        raise TypeError(
+            "efficiency_map has no 'inputs' attribute. "
+            "Expected a correctionlib.Correction object."
+        )
+
+    expected_types = ["string", "int", "real", "real"]
+    expected_names = ["wp", "flav", "abseta", "pt"]
+
+    if len(inputs) != len(expected_types):
+        name = getattr(efficiency_map, "name", "<unknown>")
+        raise ValueError(
+            f"efficiency_map '{name}' has {len(inputs)} input(s), "
+            f"expected {len(expected_types)}. "
+            f"Required signature: evaluate(wp: string, flav: int, abseta: real, pt: real)."
+        )
+
+    for i, (inp, exp_type, exp_name) in enumerate(zip(inputs, expected_types, expected_names)):
+        if inp.type != exp_type:
+            name = getattr(efficiency_map, "name", "<unknown>")
+            raise ValueError(
+                f"efficiency_map '{name}': input #{i} ('{inp.name}') "
+                f"has type '{inp.type}', expected '{exp_type}' "
+                f"(for positional argument '{exp_name}')."
+            )
+
+def compute_btag_event_weight_multi_wp(
+        jets : ak.Array,
+        btag_algo : str,
+        sf_corr_set : correctionlib.CorrectionSet,
+        efficiency_map : correctionlib.Correction,
+        working_points : list,
+        variation_heavy : str,
+        variation_light : str,
+        ignore_warnings : bool = False
+    ) -> ak.Array:
+    '''
+    Core function: computes the per-event btag SF weight for an arbitrary number of working points.
+    See BTV POG twiki: https://btv-wiki.docs.cern.ch/PerformanceCalibration/fixedWPSFRecommendations/#scale-factor-recommendations-for-event-reweighting
+
+    The WPs must be ordered from loosest to tightest, e.g. ["L", "M", "T"] or ["L", "M", "T", "XT", "XXT"].
+    The per-event weight is the product of per-jet factors, where each jet falls into one of N+1 bins:
+      - Fails loosest WP:           factor = (1 - eps_0)
+      - Passes WP[k] but fails WP[k+1] (intermediate bins k=0..N-2): factor = (eps_k - eps_{k+1})
+      - Passes tightest WP:         factor = eps_{N-1}
+    The SF weight is the ratio of the DATA product to the MC product.
+
+    Args:
+        jets: awkward array of jet collection
+        btag_algo: str, NanoAOD branch name for the btag discriminator, e.g. "btagUParTAK4B"
+        sf_corr_set: correctionlib.CorrectionSet containing the SF corrections.
+            The heavy-flavor SF is extracted with key f"{btag_algo}_comb",
+            the light-flavor SF with key f"{btag_algo}_light",
+            and the WP threshold values with key f"{btag_algo}_wp_values".
+        efficiency_map: correctionlib.Correction for MC btag efficiency.
+            Call efficiency_map.evaluate(wp, jetflav, jetabseta, jetpt) directly.
+        working_points: list of WP names ordered loosest to tightest, e.g. ["L", "M", "T"]
+        variation_heavy: str, name of the heavy-flavor variation
+        variation_light: str, name of the light-flavor variation
+        ignore_warnings: bool, if True, ignore warnings about zero or negative efficiencies and SFs (for testing purposes)
+
+    Returns:
+        per-event btag SF weight array
+    '''
+
+    # Extract SF corrections and WP values from the CorrectionSet
+    btag_algo_key = correctionlib_keys.get(btag_algo, None)
+    if btag_algo_key is None:
+        raise ValueError(f"Btag algorithm {btag_algo} not recognized! Available algorithms: {list(correctionlib_keys.keys())}")
+    # CHANGED with respect to the BTV example, which uses f"{btag_algo_key}_comb": this analysis takes the
+    # mujets scale factors for b and c jets (see BTagCorrector below).
+    sf_heavy = sf_corr_set[f"{btag_algo_key}_mujets"]
+    sf_light = sf_corr_set[f"{btag_algo_key}_light"]
+    wp_values_corr = sf_corr_set[f"{btag_algo_key}_wp_values"]
+    wp_values = {wp: wp_values_corr.evaluate(wp) for wp in working_points}
+    # Sort wp_values and working_points by increasing WP threshold (loosest to tightest)
+    wp_values = dict(sorted(wp_values.items(), key=lambda item: item[1]))
+    working_points = list(wp_values.keys())
+
+    # Flatten jet kinematics
+    jetpt = ak.flatten(jets["pt"])
+    jetabseta = abs(ak.flatten(jets["eta"]))
+    jetflav = ak.flatten(jets["hadronFlavour"])
+    jetcounts = ak.num(jets["pt"])
+
+    # Separate heavy and light flavors
+    heavy_mask = jets["hadronFlavour"] > 3
+    light_mask = jets["hadronFlavour"] < 4
+
+    jetpt_heavy = ak.flatten(jets["pt"][heavy_mask])
+    jetabseta_heavy = abs(ak.flatten(jets["eta"][heavy_mask]))
+    jetflav_heavy = ak.flatten(jets["hadronFlavour"][heavy_mask])
+
+    jetpt_light = ak.flatten(jets["pt"][light_mask])
+    jetabseta_light = abs(ak.flatten(jets["eta"][light_mask]))
+    jetflav_light = ak.flatten(jets["hadronFlavour"][light_mask])
+
+    # Per-WP: compute MC efficiency, SF, DATA efficiency
+    effi_MC = {}
+    effi_DATA = {}
+
+    # Validate that the efficiency_map has the expected signature
+    validate_efficiency_map(efficiency_map)
+
+    for i, wp in enumerate(working_points):
+        effi_MC[wp] = ak.unflatten(
+            efficiency_map.evaluate(wp, jetflav, jetabseta, jetpt),
+            counts=jetcounts
+        )
+
+        sf_light_flat = sf_light.evaluate(
+            variation_light, wp, jetflav_light, jetabseta_light, jetpt_light
+        )
+        sf_heavy_flat = sf_heavy.evaluate(
+            variation_heavy, wp, jetflav_heavy, jetabseta_heavy, jetpt_heavy
+        )
+        sf_flat = ak.to_numpy(ak.copy(jetpt))
+        sf_flat[jetflav > 3] = sf_heavy_flat
+        sf_flat[jetflav < 4] = sf_light_flat
+        sf_DATA_MC = ak.unflatten(sf_flat, jetcounts)
+
+        effi_DATA[wp] = sf_DATA_MC * effi_MC[wp]
+
+    # Build per-jet factors for MC and DATA, then compute per-event product.
+    # For N WPs ordered loosest (working_points[0]) to tightest (working_points[-1]):
+    #   - Jets failing loosest WP:             factor = (1 - eps_0)
+    #   - Jets in intermediate bin k (k=0..N-2),
+    #     i.e. passing wp[k] but failing wp[k+1]: factor = (eps_k - eps_{k+1})
+    #   - Jets passing tightest WP:            factor = eps_{N-1}
+
+    disc = jets[btag_algo]
+    pass_wp = {wp: disc > wp_values[wp] for wp in working_points}
+
+    # Collect per-jet factors as list of jagged arrays, then concatenate
+    p_MC_terms = []
+    p_DATA_terms = []
+
+    # 1) Jets passing the tightest WP
+    tightest = working_points[-1]
+    mask_tightest = pass_wp[tightest]
+    p_MC_terms.append(effi_MC[tightest][mask_tightest])
+    p_DATA_terms.append(effi_DATA[tightest][mask_tightest])
+
+    # 2) Jets failing the loosest WP
+    loosest = working_points[0]
+    mask_fail_loosest = ~pass_wp[loosest]
+    p_MC_terms.append((1 - effi_MC[loosest])[mask_fail_loosest])
+    p_DATA_terms.append((1 - effi_DATA[loosest])[mask_fail_loosest])
+
+    # 3) Intermediate bins: jets passing wp[k] but failing wp[k+1]
+    for k in range(len(working_points) - 1):
+        wp_lo = working_points[k]
+        wp_hi = working_points[k + 1]
+        in_bin = pass_wp[wp_lo] & ~pass_wp[wp_hi]
+        p_MC_terms.append((effi_MC[wp_lo] - effi_MC[wp_hi])[in_bin])
+        p_DATA_terms.append((effi_DATA[wp_lo] - effi_DATA[wp_hi])[in_bin])
+
+    # 4) Concatenate all jet factors and extract numerator and denominator
+    p_MC = ak.concatenate(p_MC_terms, axis=1)
+    p_DATA = ak.concatenate(p_DATA_terms, axis=1)
+    p_MC = ak.prod(p_MC, axis=-1)
+    p_DATA = ak.prod(p_DATA, axis=-1)
+
+    # 5) Compute SF as ratio of DATA product to MC product
+    btag_sf = np.divide(p_DATA, p_MC)
+
+    # Check if the numerator or the denominator are negative
+    if not ignore_warnings:
+        assert(ak.all(p_MC >= 0)), "Negative MC efficiency product encountered in multiple WP computation! Please check the SFs and efficiencies for the given variation. Heavy variation: {}, Light variation: {}".format(variation_heavy, variation_light)
+        assert(ak.all(p_DATA >= 0)), "Negative DATA efficiency product encountered in multiple WP computation! Please check the SFs and efficiencies for the given variation. Heavy variation: {}, Light variation: {}".format(variation_heavy, variation_light)
+
+    ##################################################################################################
+    # Here we can add custom code to handle the case of vanishing or negative event weights, e.g. by replacing them with 1 (no correction).
+    # For now we just raise an exception if that happens, to catch potential issues with the SFs and efficiencies.
+    ##################################################################################################
+
+    # Replace inf or NaN with 1
+    finite_mask = np.isfinite(ak.to_numpy(btag_sf))
+    btag_sf = ak.where(finite_mask, btag_sf, 1)
+
+    # Check if the event weight is negative
+    if not ignore_warnings:
+        assert(ak.all(btag_sf >= 0)), "Negative btag SF encountered in multiple WP computation! Please check the SFs and efficiencies for the given variation. Heavy variation: {}, Light variation: {}".format(variation_heavy, variation_light)
+
+    return btag_sf
+
+
 class BTagCorrector:
 
     def __init__(self, tagger, year, workingpoint):
@@ -313,6 +537,9 @@ class BTagCorrector:
         wp['xxtight'] = 'XXT'
         self._wp = wp[workingpoint]
 
+        # NanoAOD discriminator of each tagger
+        self._algo = {'upartak4': 'btagUParTAK4B'}[tagger]
+
         # https://btv-wiki.docs.cern.ch/ScaleFactors/Run3Summer24/
         # btagging.json.gz, fixed working point scale factors for UParTAK4 (the only tagger supported in Summer24):
         #   UParTAK4_light  : light (udsg) jets
@@ -323,15 +550,11 @@ class BTagCorrector:
         # so the mujets scale factors are used for b and c jets.
         # Uncertainties: up/down_correlated (systematic) and up/down_uncorrelated (statistical)
         # are to be correlated/decorrelated between data-taking years.
-        btvfile = correctionlib.CorrectionSet.from_file(pog_file('BTV', year, 'btagging.json.gz'))
-        btvjson = {}
-        btvjson['upartak4'] = {
-            'incl': btvfile["UParTAK4_light"],
-            'comb': btvfile["UParTAK4_mujets"],
-        }
-        self.sf = btvjson[tagger]
+        self.sf = correctionlib.CorrectionSet.from_file(pog_file('BTV', year, 'btagging.json.gz'))
 
         # b-tagging efficiencies in simulation, to be produced with the btageff processor on the 2024 samples.
+        # They are stored in the format of the BTV example: a correction named <tagger>_efficiency with
+        # inputs working point (L, M, ...), hadron flavour (0, 4, 5), |eta| and pT. Empty bins get efficiency 0.
         files = {
             '2024': 'btageff2024.merged',
         }
@@ -342,192 +565,48 @@ class BTagCorrector:
                 btag += btag_file[tagger][k]
             except:
                 btag = btag_file[tagger][k]
-        bpass = btag[{"wp": workingpoint, "btag": "pass"}].view()
-        ball = btag[{"wp": workingpoint, "btag": sum}].view()
-        ball[ball<=0.]=1.
-        ratio = bpass / np.maximum(ball, 1.)
-        nom = hist.Hist(*btag.axes[2:], data=ratio)
-        nom.name = "ratios"  
-        nom.label = "out"
-        self.eff = convert.from_histogram(nom).to_evaluator()
+        pt_edges = [float(x) for x in btag.axes['pt'].edges]
+        abseta_edges = [float(x) for x in btag.axes['abseta'].edges]
+        wp_content = []
+        for name in btag.axes['wp']:
+            flav_content = []
+            for flav in [0, 4, 5]:
+                passed = btag[{'wp': name, 'btag': 'pass', 'flavor': hist.loc(flav)}].values()
+                total = btag[{'wp': name, 'btag': sum, 'flavor': hist.loc(flav)}].values()
+                eff = np.where(total > 0, passed/np.maximum(total, 1e-12), 0.)   # axes: pt, abseta
+                abseta_content = [
+                    {"nodetype": "binning", "input": "pt", "edges": pt_edges, "flow": "clamp",
+                     "content": [float(eff[ipt, ieta]) for ipt in range(len(pt_edges)-1)]}
+                    for ieta in range(len(abseta_edges)-1)
+                ]
+                flav_content.append({"key": flav, "value": {
+                    "nodetype": "binning", "input": "abseta", "edges": abseta_edges, "flow": "clamp",
+                    "content": abseta_content}})
+            wp_content.append({"key": wp[name], "value": {"nodetype": "category", "input": "flav", "content": flav_content}})
+        effname = correctionlib_keys[self._algo]+'_efficiency'
+        self.eff = correctionlib.CorrectionSet.from_string(json.dumps({
+            "schema_version": 2,
+            "description": "MC b-tagging efficiency maps",
+            "corrections": [{
+                "version": 1,
+                "name": effname,
+                "inputs": [
+                    {"name": "wp", "type": "string"},
+                    {"name": "flav", "type": "int"},
+                    {"name": "abseta", "type": "real"},
+                    {"name": "pt", "type": "real"},
+                ],
+                "output": {"name": "efficiency", "type": "real"},
+                "data": {"nodetype": "category", "input": "wp", "content": wp_content},
+            }],
+        }))[effname]
 
-    def btag_weight(self, pt, eta, flavor, istag):
-
-        abseta = abs(eta)
-        flateta, counts = ak.fill_none(ak.flatten(abseta), 0.), ak.num(abseta)
-
-        pt = ak.where((pt>999.99), ak.full_like(pt,999.99), pt)
-        #pt = ak.where((pt<30.), ak.full_like(pt,30.), pt)
-        flatpt =  ak.fill_none(ak.flatten(pt), 30.)
-
-        flatflavor = ak.fill_none(ak.flatten(flavor), 0)
-        
-        #https://twiki.cern.ch/twiki/bin/viewauth/CMS/BTagSFMethods#1b_Event_reweighting_using_scale
-        def P(eff):
-            weight = ak.where(istag, eff, 1-eff)
-            return ak.prod(weight, axis=1)
-
-        '''
-        Correction deepJet_comb has 5 inputs
-        Input systematic (string): 
-        Input working_point (string): L/M/T
-        Input flavor (int): hadron flavor definition: 5=b, 4=c, 0=udsg
-        Input abseta (real):
-        Input pt (real):
-        '''
-
-        eff = ak.where(
-            ~np.isnan(ak.fill_none(pt, np.nan)),
-            ak.unflatten(self.eff.evaluate(flatflavor, flatpt, flateta), counts=counts),
-            ak.zeros_like(pt)
+    def btag_weight(self, jets, variation_heavy='central', variation_light='central'):
+        # jets: the jets whose b-tag decision is used in the analysis, with the fields pt, eta,
+        # hadronFlavour and the tagger discriminator. Returns one weight per event.
+        return compute_btag_event_weight_multi_wp(
+            jets, self._algo, self.sf, self.eff, [self._wp], variation_heavy, variation_light
         )
-        sf_nom = ak.where(
-            (flavor==0),
-            ak.unflatten(self.sf['incl'].evaluate('central',self._wp, ak.full_like(flatflavor, 0.), flateta, flatpt), counts=counts),
-            ak.where(
-                (flavor==4),
-                ak.unflatten(self.sf['comb'].evaluate('central',self._wp, ak.full_like(flatflavor, 4.), flateta, flatpt), counts=counts),
-                ak.unflatten(self.sf['comb'].evaluate('central',self._wp, ak.full_like(flatflavor, 5.), flateta, flatpt), counts=counts)
-            )
-        )
-        sf_bc_up_correlated = ak.where(
-            (flavor==0),
-            ak.unflatten(self.sf['incl'].evaluate('central',self._wp, ak.full_like(flatflavor, 0.), flateta, flatpt), counts=counts),
-            ak.where(
-                (flavor==4),
-                ak.unflatten(self.sf['comb'].evaluate('up_correlated', self._wp, ak.full_like(flatflavor, 4.), flateta, flatpt), counts=counts),
-                ak.unflatten(self.sf['comb'].evaluate('up_correlated', self._wp, ak.full_like(flatflavor, 5.), flateta, flatpt), counts=counts)
-            )
-        )
-        sf_bc_down_correlated = ak.where(
-            (flavor==0),
-            ak.unflatten(self.sf['incl'].evaluate('central',self._wp, ak.full_like(flatflavor, 0.), flateta, flatpt), counts=counts),
-            ak.where(
-                (flavor==4),
-                ak.unflatten(self.sf['comb'].evaluate('down_correlated', self._wp, ak.full_like(flatflavor, 4.), flateta, flatpt), counts=counts),
-                ak.unflatten(self.sf['comb'].evaluate('down_correlated', self._wp, ak.full_like(flatflavor, 5.), flateta, flatpt), counts=counts)
-            )
-        )
-        sf_bc_up_uncorrelated = ak.where(
-            (flavor==0),
-            ak.unflatten(self.sf['incl'].evaluate('central',self._wp, ak.full_like(flatflavor, 0.), flateta, flatpt), counts=counts),
-            ak.where(
-                (flavor==4),
-                ak.unflatten(self.sf['comb'].evaluate('up_uncorrelated', self._wp, ak.full_like(flatflavor, 4.), flateta, flatpt), counts=counts),
-                ak.unflatten(self.sf['comb'].evaluate('up_uncorrelated', self._wp, ak.full_like(flatflavor, 5.), flateta, flatpt), counts=counts)
-            )
-        )
-        sf_bc_down_uncorrelated = ak.where(
-            (flavor==0),
-            ak.unflatten(self.sf['incl'].evaluate('central',self._wp, ak.full_like(flatflavor, 0.), flateta, flatpt), counts=counts),
-            ak.where(
-                (flavor==4),
-                ak.unflatten(self.sf['comb'].evaluate('down_uncorrelated',self._wp, ak.full_like(flatflavor, 4.), flateta, flatpt), counts=counts),
-                ak.unflatten(self.sf['comb'].evaluate('down_uncorrelated',self._wp, ak.full_like(flatflavor, 5.), flateta, flatpt), counts=counts)        
-            )
-        )
-        sf_light_up_correlated = ak.where(
-            (flavor==0),
-            ak.unflatten(self.sf['incl'].evaluate('up_correlated', self._wp, ak.full_like(flatflavor, 0.), flateta, flatpt), counts=counts),
-            ak.where(
-                (flavor==4),
-                ak.unflatten(self.sf['comb'].evaluate('central',self._wp, ak.full_like(flatflavor, 4.), flateta, flatpt), counts=counts),
-                ak.unflatten(self.sf['comb'].evaluate('central',self._wp, ak.full_like(flatflavor, 5.), flateta, flatpt), counts=counts)
-            )
-        )
-        sf_light_down_correlated = ak.where(
-            (flavor==0),
-            ak.unflatten(self.sf['incl'].evaluate('down_correlated', self._wp, ak.full_like(flatflavor, 0.), flateta, flatpt), counts=counts),
-            ak.where(
-                (flavor==4),
-                ak.unflatten(self.sf['comb'].evaluate('central',self._wp, ak.full_like(flatflavor, 4.), flateta, flatpt), counts=counts),
-                ak.unflatten(self.sf['comb'].evaluate('central',self._wp, ak.full_like(flatflavor, 5.), flateta, flatpt), counts=counts)
-            )
-        )
-        sf_light_up_uncorrelated = ak.where(
-            (flavor==0),
-            ak.unflatten(self.sf['incl'].evaluate('up_uncorrelated', self._wp, ak.full_like(flatflavor, 0.), flateta, flatpt), counts=counts),
-            ak.where(
-                (flavor==4),
-                ak.unflatten(self.sf['comb'].evaluate('central',self._wp, ak.full_like(flatflavor, 4.), flateta, flatpt), counts=counts),
-                ak.unflatten(self.sf['comb'].evaluate('central',self._wp, ak.full_like(flatflavor, 5.), flateta, flatpt), counts=counts)
-            )
-        )
-        sf_light_down_uncorrelated = ak.where(
-            (flavor==0),
-            ak.unflatten(self.sf['incl'].evaluate('down_uncorrelated', self._wp, ak.full_like(flatflavor, 0.), flateta, flatpt), counts=counts),
-            ak.where(
-                (flavor==4),
-                ak.unflatten(self.sf['comb'].evaluate('central',self._wp, ak.full_like(flatflavor, 4.), flateta, flatpt), counts=counts),
-                ak.unflatten(self.sf['comb'].evaluate('central',self._wp, ak.full_like(flatflavor, 5.), flateta, flatpt), counts=counts)
-            )
-        )
-        
-        eff_data_nom  = ak.where(
-            (sf_nom*eff>1.), 
-            ak.ones_like(eff), 
-            sf_nom*eff
-        )
-        eff_data_bc_up_correlated   = ak.where(
-            (sf_bc_up_correlated*eff>1.), 
-            ak.ones_like(eff), 
-            sf_bc_up_correlated*eff
-        )
-        eff_data_bc_down_correlated = ak.where(
-            (sf_bc_down_correlated*eff>1.), 
-            ak.ones_like(eff), 
-            sf_bc_down_correlated*eff
-        )
-        eff_data_bc_up_uncorrelated = ak.where(
-            (sf_bc_up_uncorrelated*eff>1.), 
-            ak.ones_like(eff), 
-            sf_bc_up_uncorrelated*eff
-        )
-        eff_data_bc_down_uncorrelated = ak.where(
-            (sf_bc_down_uncorrelated*eff>1.), 
-            ak.ones_like(eff), 
-            sf_bc_down_uncorrelated*eff
-        )
-        eff_data_light_up_correlated   = ak.where(
-            (sf_light_up_correlated*eff>1.), 
-            ak.ones_like(eff), 
-            sf_light_up_correlated*eff
-        )
-        eff_data_light_down_correlated = ak.where(
-            (sf_light_down_correlated*eff>1.), 
-            ak.ones_like(eff), 
-            sf_light_down_correlated*eff
-        )
-        eff_data_light_up_uncorrelated = ak.where(
-            (sf_light_up_uncorrelated*eff>1.), 
-            ak.ones_like(eff), 
-            sf_light_up_uncorrelated*eff
-        )
-        eff_data_light_down_uncorrelated = ak.where(
-            (sf_light_down_uncorrelated*eff>1.), 
-            ak.ones_like(eff), 
-            sf_light_down_uncorrelated*eff
-        )
-       
-        nom = P(eff_data_nom)/P(eff)
-        bc_up_correlated = P(eff_data_bc_up_correlated)/P(eff)
-        bc_down_correlated = P(eff_data_bc_down_correlated)/P(eff)
-        bc_up_uncorrelated = P(eff_data_bc_up_uncorrelated)/P(eff)
-        bc_down_uncorrelated = P(eff_data_bc_down_uncorrelated)/P(eff)
-        light_up_correlated = P(eff_data_light_up_correlated)/P(eff)
-        light_down_correlated = P(eff_data_light_down_correlated)/P(eff)
-        light_up_uncorrelated = P(eff_data_light_up_uncorrelated)/P(eff)
-        light_down_uncorrelated = P(eff_data_light_down_uncorrelated)/P(eff)
-        
-        return np.nan_to_num(nom, nan=1.), \
-        np.nan_to_num(bc_up_correlated, nan=1.), \
-        np.nan_to_num(bc_down_correlated, nan=1.), \
-        np.nan_to_num(bc_up_uncorrelated, nan=1.), \
-        np.nan_to_num(bc_down_uncorrelated, nan=1.), \
-        np.nan_to_num(light_up_correlated, nan=1.), \
-        np.nan_to_num(light_down_correlated, nan=1.), \
-        np.nan_to_num(light_up_uncorrelated, nan=1.), \
-        np.nan_to_num(light_down_uncorrelated, nan=1.)
 
 ###
 # Jet energy scale and resolution (JME POG, correctionlib), through coffea's built-in tools.

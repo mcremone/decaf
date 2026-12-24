@@ -1,4 +1,5 @@
 # Install what the analysis facility image does not provide.
 # Tested with the coffea-casa "Coffea 2026.04.0" image, which already has coffea,
 # hist, correctionlib, xxhash and tabulate. Add further missing packages here.
+source env.sh
 pip install --user https://github.com/mcremone/rhalphalib/archive/master.zip

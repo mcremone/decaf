@@ -37,28 +37,22 @@ def flat(x):
     return np.asarray(ak.flatten(x)).astype(np.float64), ak.num(x)
 
 ###
-# MET trigger efficiency SFs, 2017/18 from monojet. Depends on recoil.
+# MET trigger scale factor
+# Triggers: PFMETNoMu120_PFMHTNoMu120_IDTight (with and without PFHT60).
+# Measured by the Run 3 mono-jet analysis (AN-2023/206) as a function of the missing
+# transverse momentum computed without muons (the recoil in the muon control regions),
+# from 160 to 600 GeV. Source and version: data/jsons/README.md
 ###
 
-def get_met_trig_weight(year, met):
-    met_trig_hists = {
-        '2016postVFP': f"{path}/trigger_eff/metTriggerEfficiency_recoil_monojet_TH1F.root:hden_monojet_recoil_clone_passed",
-        '2016preVFP': f"{path}/trigger_eff/metTriggerEfficiency_recoil_monojet_TH1F.root:hden_monojet_recoil_clone_passed",
-        '2017': f"{path}/trigger_eff/met_trigger_sf.root:120pfht_hltmu_1m_2017",
-        '2018': f"{path}/trigger_eff/met_trigger_sf.root:120pfht_hltmu_1m_2018"
+def get_met_trig_weight(year, met, variation="central"):
+    files = {
+        '2024': f"{path}/jsons/METNoMu_trigger_sf_2024.json",
     }
-    corr = convert.from_uproot_THx(met_trig_hists[year])
-    evaluator = corr.to_evaluator()
+    evaluator = correctionlib.CorrectionSet.from_file(files[year])
 
-    met  = ak.fill_none(met, 0.)
-    met  = ak.where((met>950.), ak.full_like(met,950.), met)
+    met = np.asarray(ak.fill_none(met, 0.)).astype(np.float64)
 
-    weight = ak.where(
-        ~np.isnan(ak.fill_none(met, np.nan)),
-        evaluator.evaluate(met),
-        ak.zeros_like(met)
-    )
-    return weight
+    return evaluator["sf"].evaluate(year, variation, met)
 
 ####
 # Electron ID scale factor
@@ -88,22 +82,23 @@ def get_ele_tight_id_sf (year, eta, pt):
 
 ####
 # Electron Trigger weight
-# electronHlt.json.gz, correction "Electron-HLT-SF"; eta is the supercluster eta, pt >= 25 GeV.
-# CAVEAT: the central scale factors exist only for HLT_Ele30_WPTight_Gsf (with the
-# Loose/Medium/Tight/MVA offline IDs). The analysis triggers on
-# Ele32_WPTight_Gsf OR Ele115_CaloIdVT_GsfTrkIdT OR Photon200, for which no central
-# scale factor is provided: the Ele30 + Tight ID one is used as the closest available.
+# Triggers: Ele32_WPTight_Gsf OR Ele115_CaloIdVT_GsfTrkIdT OR Photon200.
+# EGM provides central scale factors only for Ele30_WPTight_Gsf, so the ones measured by
+# the Run 3 mono-jet analysis (AN-2023/206) for this trigger combination are used:
+# binned in electron pT (40-1000 GeV) and supercluster eta, with the barrel-endcap gap set to 1.
+# Source and version: data/jsons/README.md
 ####
 
-def get_ele_trig_weight(year, eta, pt):
-    evaluator = correctionlib.CorrectionSet.from_file(pog_file('EGM', year, 'electronHlt.json.gz'))
+def get_ele_trig_weight(year, eta, pt, variation="central"):
+    files = {
+        '2024': f"{path}/jsons/electron_trigger_sf_2024.json",
+    }
+    evaluator = correctionlib.CorrectionSet.from_file(files[year])
 
-    eta = ak.fill_none(eta, 0.)
-    pt = ak.fill_none(pt, 40.)
-    pt = ak.where((pt<25.), ak.full_like(pt,25.), pt)
+    eta = np.asarray(ak.fill_none(eta, 0.)).astype(np.float64)
+    pt = np.asarray(ak.fill_none(pt, 40.)).astype(np.float64)
 
-    weight = evaluator["Electron-HLT-SF"].evaluate(egm_year[year], "sf", "HLT_SF_Ele30_TightID", np.asarray(eta).astype(np.float64), np.asarray(pt).astype(np.float64))
-    return weight
+    return evaluator["sf"].evaluate(year, variation, pt, eta)
 
 
 

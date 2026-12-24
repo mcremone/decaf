@@ -12,6 +12,8 @@ import os
 ## The impact parameter cuts are not part of the ID. EGM recommends the baseline
 ## values used below (barrel: d0 < 0.05, dz < 0.10; endcap: d0 < 0.10, dz < 0.20)
 ## and notes that the ID scale factors do not include them.
+## Working points and thresholds follow the Run 3 mono-jet analysis (AN-2023/206):
+## veto ID with pT > 10 GeV to reject events, tight ID with pT > 40 GeV for control regions.
 ######
 
 
@@ -22,14 +24,14 @@ def isLooseElectron(e):
         & (abs(e.eta+e.deltaEtaSC) < 1.4442)
         & (abs(e.dxy) < 0.05)
         & (abs(e.dz) < 0.1)
-        & (e.cutBased >= 2)
+        & (e.cutBased >= 1)
     ) | (
         (e.pt > 10)
         & (abs(e.eta+e.deltaEtaSC) > 1.5660)
         & (abs(e.eta+e.deltaEtaSC) < 2.5)
         & (abs(e.dxy) < 0.1)
         & (abs(e.dz) < 0.2)
-        & (e.cutBased >= 2)
+        & (e.cutBased >= 1)
     )
     
     return mask
@@ -62,19 +64,21 @@ def isTightElectron(e):
 ## PF isolation (dR = 0.4, delta-beta corrected): Loose < 0.25, Tight < 0.15.
 ## The tight ID loses efficiency above pT ~ 200 GeV, where MUO recommends the
 ## high-pT ID instead.
+## Thresholds follow the Run 3 mono-jet analysis (AN-2023/206):
+## loose muons with pT > 10 GeV to reject events, tight muons with pT > 20 GeV for control regions.
 #######
 
 
 def isLooseMuon(mu):
     
-    mask = (mu.pt > 15) & (abs(mu.eta) < 2.4) & mu.looseId & (mu.pfRelIso04_all < 0.25)
+    mask = (mu.pt > 10) & (abs(mu.eta) < 2.4) & mu.looseId & (mu.pfRelIso04_all < 0.25)
     
     return mask
 
 
 def isTightMuon(mu):
     
-    mask = (mu.pt > 30) & (abs(mu.eta) < 2.4) & mu.tightId & (mu.pfRelIso04_all < 0.15)
+    mask = (mu.pt > 20) & (abs(mu.eta) < 2.4) & mu.tightId & (mu.pfRelIso04_all < 0.15)
     
     return mask
 
@@ -103,6 +107,7 @@ def isSoftMuon(mu):
 ## 5 = Medium, 6 = Tight, 7 = VTight, 8 = VVTight
 ## Tau_idDeepTau2018v2p5VSmu:
 ## 1 = VLoose, 2 = Loose, 3 = Medium, 4 = Tight
+## The Loose VSjet working point is used, as in the Run 3 mono-jet analysis (AN-2023/206).
 ######
 
 
@@ -116,7 +121,7 @@ def isLooseTau(tau):
         & ~(tau.decayMode == 5)
         & ~(tau.decayMode == 6)
         #& (tau.idDeepTau2018v2p5VSe >= 2)
-        & (tau.idDeepTau2018v2p5VSjet >= 3)
+        & (tau.idDeepTau2018v2p5VSjet >= 4)
         #& (tau.idDeepTau2018v2p5VSmu >= 1)
     )
 

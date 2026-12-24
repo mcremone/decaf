@@ -798,14 +798,21 @@ class AnalysisProcessor(processor.ProcessorABC):
                     j_iso, btag.algo, btag.sf, btag.eff, [btag.wp], variation_heavy, variation_light
                 ))
             btagSF = btag_weight()
-            btagSFbc_correlatedUp        = btag_weight('up_correlated', 'central')
-            btagSFbc_correlatedDown      = btag_weight('down_correlated', 'central')
-            btagSFbc_uncorrelatedUp      = btag_weight('up_uncorrelated', 'central')
-            btagSFbc_uncorrelatedDown    = btag_weight('down_uncorrelated', 'central')
-            btagSFlight_correlatedUp     = btag_weight('central', 'up_correlated')
-            btagSFlight_correlatedDown   = btag_weight('central', 'down_correlated')
-            btagSFlight_uncorrelatedUp   = btag_weight('central', 'up_uncorrelated')
-            btagSFlight_uncorrelatedDown = btag_weight('central', 'down_uncorrelated')
+            # One data-taking period: simple up/down variations, one nuisance for b/c jets and one for light jets (BTV).
+            btagSFbcUp      = btag_weight('up', 'central')
+            btagSFbcDown    = btag_weight('down', 'central')
+            btagSFlightUp   = btag_weight('central', 'up')
+            btagSFlightDown = btag_weight('central', 'down')
+            # To combine several data-taking periods, BTV asks for the split below instead: the correlated
+            # part is shared between periods, the uncorrelated part is separate for each.
+            #btagSFbc_correlatedUp        = btag_weight('up_correlated', 'central')
+            #btagSFbc_correlatedDown      = btag_weight('down_correlated', 'central')
+            #btagSFbc_uncorrelatedUp      = btag_weight('up_uncorrelated', 'central')
+            #btagSFbc_uncorrelatedDown    = btag_weight('down_uncorrelated', 'central')
+            #btagSFlight_correlatedUp     = btag_weight('central', 'up_correlated')
+            #btagSFlight_correlatedDown   = btag_weight('central', 'down_correlated')
+            #btagSFlight_uncorrelatedUp   = btag_weight('central', 'up_uncorrelated')
+            #btagSFlight_uncorrelatedDown = btag_weight('central', 'down_uncorrelated')
 
             if hasattr(events, "L1PreFiringWeight"): 
                 weights.add('prefiring', events.L1PreFiringWeight.Nom, events.L1PreFiringWeight.Up, events.L1PreFiringWeight.Dn)
@@ -817,10 +824,13 @@ class AnalysisProcessor(processor.ProcessorABC):
             # The trigger, lepton ID and electron reconstruction weights depend on the region:
             # they are applied when the histograms of each region are filled (see fill).
             weights.add('btagSF',btagSF)
-            weights.add('btagSFbc_correlated',np.ones(len(events), dtype='float'), btagSFbc_correlatedUp/btagSF, btagSFbc_correlatedDown/btagSF)
-            weights.add('btagSFbc_uncorrelated',np.ones(len(events), dtype='float'), btagSFbc_uncorrelatedUp/btagSF, btagSFbc_uncorrelatedDown/btagSF)
-            weights.add('btagSFlight_correlated',np.ones(len(events), dtype='float'), btagSFlight_correlatedUp/btagSF, btagSFlight_correlatedDown/btagSF)
-            weights.add('btagSFlight_uncorrelated',np.ones(len(events), dtype='float'), btagSFlight_uncorrelatedUp/btagSF, btagSFlight_uncorrelatedDown/btagSF)
+            weights.add('btagSFbc',np.ones(len(events), dtype='float'), btagSFbcUp/btagSF, btagSFbcDown/btagSF)
+            weights.add('btagSFlight',np.ones(len(events), dtype='float'), btagSFlightUp/btagSF, btagSFlightDown/btagSF)
+            # Split for several data-taking periods (see above):
+            #weights.add('btagSFbc_correlated',np.ones(len(events), dtype='float'), btagSFbc_correlatedUp/btagSF, btagSFbc_correlatedDown/btagSF)
+            #weights.add('btagSFbc_uncorrelated',np.ones(len(events), dtype='float'), btagSFbc_uncorrelatedUp/btagSF, btagSFbc_uncorrelatedDown/btagSF)
+            #weights.add('btagSFlight_correlated',np.ones(len(events), dtype='float'), btagSFlight_correlatedUp/btagSF, btagSFlight_correlatedDown/btagSF)
+            #weights.add('btagSFlight_uncorrelated',np.ones(len(events), dtype='float'), btagSFlight_uncorrelatedUp/btagSF, btagSFlight_uncorrelatedDown/btagSF)
 
             ###
             # Scale, PDF and parton-shower variations: per-event generator weights, relative to the

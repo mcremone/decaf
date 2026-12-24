@@ -18,6 +18,25 @@ import hist
 path = "decaf/analysis/data/" if "srv" in os.getcwd() else "data/"   ### to make it run with coffea4bees
 
 ###
+# Central POG corrections (correctionlib JSON) on CVMFS:
+# https://cms-analysis-corrections.docs.cern.ch/
+###
+
+pog_campaign = {
+    '2024': 'Run3-24CDEReprocessingFGHIPrompt-Summer24-NanoAODv15',
+}
+# Label of the data-taking period inside the EGM files
+egm_year = {
+    '2024': '2024Prompt',
+}
+
+def pog_file(pog, year, filename):
+    return f'/cvmfs/cms-griddata.cern.ch/cat/metadata/{pog}/{pog_campaign[year]}/latest/{filename}'
+
+def flat(x):
+    return np.asarray(ak.flatten(x)).astype(np.float64), ak.num(x)
+
+###
 # MET trigger efficiency SFs, 2017/18 from monojet. Depends on recoil.
 ###
 
@@ -43,172 +62,119 @@ def get_met_trig_weight(year, met):
 
 ####
 # Electron ID scale factor
-# https://twiki.cern.ch/twiki/bin/viewauth/CMS/EgammaSFJSON
-# jsonPOG: https://gitlab.cern.ch/cms-nanoAOD/jsonpog-integration/-/tree/master/POG/EGM
-# /cvmfs/cms.cern.ch/rsync/cms-nanoAOD/jsonpog-integration
+# https://egammapog.docs.cern.ch/Run3/Run3_ID/
+# electron.json.gz, correction "Electron-ID-SF"; eta is the supercluster eta, pt >= 10 GeV.
+# Working points: Veto, Loose, Medium, Tight (cut-based RunIII Winter22 V1).
+# "Loose" electrons in this analysis are the ones used to reject events: Veto working point.
+# The impact-parameter cuts applied in ids.py are not covered by these scale factors (EGM).
 ####
 
-def get_ele_loose_id_sf (year, eta, pt):
-    evaluator = correctionlib.CorrectionSet.from_file(f'{path}/EGammaSF/'+year+'_UL/electron.json.gz')
+def get_ele_id_sf(year, wp, eta, pt, valtype="sf"):
+    evaluator = correctionlib.CorrectionSet.from_file(pog_file('EGM', year, 'electron.json.gz'))
 
-    flateta, counts = ak.flatten(eta), ak.num(eta)
-    
-    pt = ak.where((pt<10.), ak.full_like(pt,10.), pt)
-    flatpt = ak.flatten(pt)
-    
-    weight = evaluator["UL-Electron-ID-SF"].evaluate(year, "sf", "Loose", flateta, flatpt)
+    flateta, counts = flat(eta)
+    flatpt, _ = flat(ak.where((pt<10.), ak.full_like(pt,10.), pt))
+
+    weight = evaluator["Electron-ID-SF"].evaluate(egm_year[year], valtype, wp, flateta, flatpt)
 
     return ak.unflatten(weight, counts=counts)
+
+def get_ele_loose_id_sf (year, eta, pt):
+    return get_ele_id_sf(year, "Veto", eta, pt)
 
 def get_ele_tight_id_sf (year, eta, pt):
-    evaluator = correctionlib.CorrectionSet.from_file(f'{path}/EGammaSF/'+year+'_UL/electron.json.gz')
-
-    flateta, counts = ak.flatten(eta), ak.num(eta)
-    
-    pt = ak.where((pt<10.), ak.full_like(pt,10.), pt)
-    flatpt = ak.flatten(pt)
-    
-    weight = evaluator["UL-Electron-ID-SF"].evaluate(year, "sf", "Tight", flateta, flatpt)
-    
-    return ak.unflatten(weight, counts=counts)
+    return get_ele_id_sf(year, "Tight", eta, pt)
 
 
 ####
 # Electron Trigger weight
-# https://twiki.cern.ch/twiki/bin/view/CMS/EgammaUL2016To2018
-# Copy from previous correctionsUL.py file
+# electronHlt.json.gz, correction "Electron-HLT-SF"; eta is the supercluster eta, pt >= 25 GeV.
+# CAVEAT: the central scale factors exist only for HLT_Ele30_WPTight_Gsf (with the
+# Loose/Medium/Tight/MVA offline IDs). The analysis triggers on
+# Ele32_WPTight_Gsf OR Ele115_CaloIdVT_GsfTrkIdT OR Photon200, for which no central
+# scale factor is provided: the Ele30 + Tight ID one is used as the closest available.
 ####
 
 def get_ele_trig_weight(year, eta, pt):
-    #From Rishabh: https://github.com/rishabhCMS/decaf/tree/new_coffea/analysis/data/trigger_eff_UL/UL_SingleElectron
-    ele_trig_hists = {
-        '2016postVFP': f"{path}/ElectronTrigEff/egammaEffi.txt_EGM2D-2016postVFP.root:EGamma_SF2D", 
-        '2016preVFP' : f"{path}/ElectronTrigEff/egammaEffi.txt_EGM2D-2016preVFP.root:EGamma_SF2D",
-        '2017': f"{path}/ElectronTrigEff/egammaEffi.txt_EGM2D-2017.root:EGamma_SF2D",
-        '2018': f"{path}/ElectronTrigEff/egammaEffi.txt_EGM2D-2018.root:EGamma_SF2D" 
-    }
-    corr = convert.from_uproot_THx(ele_trig_hists[year])
-    evaluator = corr.to_evaluator()
+    evaluator = correctionlib.CorrectionSet.from_file(pog_file('EGM', year, 'electronHlt.json.gz'))
 
     eta = ak.fill_none(eta, 0.)
-    pt = ak.fill_none(pt, 38.5) #double check the value 
-    pt  = ak.where((pt>250.),ak.full_like(pt,250.),pt)
+    pt = ak.fill_none(pt, 40.)
+    pt = ak.where((pt<25.), ak.full_like(pt,25.), pt)
 
-    weight = ak.where(
-        ~np.isnan(ak.fill_none(pt, np.nan)),
-        evaluator.evaluate(eta, pt),
-        ak.zeros_like(pt)
-    )
+    weight = evaluator["Electron-HLT-SF"].evaluate(egm_year[year], "sf", "HLT_SF_Ele30_TightID", np.asarray(eta).astype(np.float64), np.asarray(pt).astype(np.float64))
     return weight
 
 
 
 def get_mu_trig_weight(year, eta, pt):
-    #https://indico.cern.ch/event/1080036/contributions/4542924/attachments/2318322/3947065/210928_ULTriggerSF_kHwang.pdf
-    #Using weights for IsoMuX
-    #Scale factors from (and similar for other years): https://gitlab.cern.ch/cms-muonPOG/muonefficiencies/-/tree/master/Run2/UL/2018/2018_trigger?ref_type=heads
-    
-    evaluator = correctionlib.CorrectionSet.from_file(f'{path}/MuonTrigEff/'+year+'/Efficiencies_muon_generalTracks_Z_Run'+year+'_UL_SingleMuonTriggers_schemaV2.json')
+    # muon_Z.json.gz: single-muon trigger scale factors for tight ID + tight PF isolation muons.
+    # Not used by the analysis as long as the muon control regions are triggered with JetMET.
+    evaluator = correctionlib.CorrectionSet.from_file(pog_file('MUO', year, 'muon_Z.json.gz'))
 
-    pt = ak.where(pt < 26, 26, pt) 
-    pt = ak.where(pt > 200, 200, pt) 
-    
-    trigger_keys = {'2016preVFP': 'NUM_IsoMu24_DEN_CutBasedIdTight_and_PFIsoTight',
-                    '2016postVFP': 'NUM_IsoMu24_DEN_CutBasedIdTight_and_PFIsoTight',
-                    '2017': 'NUM_IsoMu27_DEN_CutBasedIdTight_and_PFIsoTight',
-                    '2018': 'NUM_IsoMu24_DEN_CutBasedIdTight_and_PFIsoTight'}
+    pt = ak.where(pt < 26, 26, pt)
+
+    trigger_keys = {'2024': 'NUM_IsoMu24_DEN_CutBasedIdTight_and_PFIsoTight'}
 
     weight = evaluator[trigger_keys[year]].evaluate(eta, pt, "nominal")
-    #return ak.unflatten(weight, counts=counts)
     return weight
 
 
 ####
 # Electron Reco scale factor
-# root files: https://twiki.cern.ch/twiki/bin/view/CMS/EgammaUL2016To2018
-# Code Copy from previous correctionsUL.py file
+# electron.json.gz, correction "Electron-ID-SF", working points
+# RecoBelow20 (10-20 GeV), Reco20to75 (20-75 GeV) and RecoAbove75 (> 75 GeV).
+# eta is the supercluster eta.
 ####
 
 def get_ele_reco_sf_below20(year, eta, pt):
-    ele_reco_files_below20 = {
-        '2016postVFP': f"{path}/ElectronRecoSF/egammaEffi_ptBelow20.txt_EGM2D_UL2016postVFP.root:EGamma_SF2D",
-        '2016preVFP': f"{path}/ElectronRecoSF/egammaEffi_ptBelow20.txt_EGM2D_UL2016preVFP.root:EGamma_SF2D",
-        '2017': f"{path}/ElectronRecoSF/egammaEffi_ptBelow20.txt_EGM2D_UL2017.root:EGamma_SF2D",
-        '2018': f"{path}/ElectronRecoSF/egammaEffi_ptBelow20.txt_EGM2D_UL2018.root:EGamma_SF2D"
-    }
+    evaluator = correctionlib.CorrectionSet.from_file(pog_file('EGM', year, 'electron.json.gz'))
 
-    corr = convert.from_uproot_THx(ele_reco_files_below20[year])
-    evaluator = corr.to_evaluator()
-    
-    eta = ak.where((eta>2.399), ak.full_like(eta,2.399), eta)
-    eta = ak.where((eta<2.399), ak.full_like(eta,-2.399), eta)
-    flateta, counts = ak.flatten(eta), ak.num(eta)
-    
+    flateta, counts = flat(eta)
     pt = ak.where((pt<10.), ak.full_like(pt,10.), pt)
     pt = ak.where((pt>19.99), ak.full_like(pt,19.99), pt)
-    flatpt = ak.flatten(pt)
-    
-    weight = evaluator.evaluate(flateta, flatpt)
+    flatpt, _ = flat(pt)
+
+    weight = evaluator["Electron-ID-SF"].evaluate(egm_year[year], "sf", "RecoBelow20", flateta, flatpt)
     return ak.unflatten(weight, counts=counts)
-    #get_ele_reco_err_below20[year]=lookup_tools.dense_lookup.dense_lookup(ele_reco_hist.variances() ** 0.5, ele_reco_hist.axes)
 
 
 def get_ele_reco_sf_above20(year, eta, pt):
-    ele_reco_files_above20 = {
-        '2016postVFP': f"{path}/ElectronRecoSF/egammaEffi_ptAbove20.txt_EGM2D_UL2016postVFP.root:EGamma_SF2D",
-        '2016preVFP': f"{path}/ElectronRecoSF/egammaEffi_ptAbove20.txt_EGM2D_UL2016preVFP.root:EGamma_SF2D",
-        '2017': f"{path}/ElectronRecoSF/egammaEffi_ptAbove20.txt_EGM2D_UL2017.root:EGamma_SF2D",
-        '2018': f"{path}/ElectronRecoSF/egammaEffi_ptAbove20.txt_EGM2D_UL2018.root:EGamma_SF2D"
-    }
-    
-    corr = convert.from_uproot_THx(ele_reco_files_above20[year])
-    evaluator = corr.to_evaluator()
-    
-    eta = ak.where((eta>2.399), ak.full_like(eta,2.399), eta)
-    eta = ak.where((eta<2.399), ak.full_like(eta,-2.399), eta)
-    flateta, counts = ak.flatten(eta), ak.num(eta)
-    
+    evaluator = correctionlib.CorrectionSet.from_file(pog_file('EGM', year, 'electron.json.gz'))
+
+    flateta, counts = flat(eta)
     pt = ak.where((pt<20.), ak.full_like(pt,20.), pt)
-    pt = ak.where((pt>499.99), ak.full_like(pt,499.99), pt)
-    flatpt = ak.flatten(pt)
-    
-    weight = evaluator.evaluate(flateta, flatpt)
+    flatpt, _ = flat(pt)
+
+    mid  = evaluator["Electron-ID-SF"].evaluate(egm_year[year], "sf", "Reco20to75", flateta, np.clip(flatpt, 20., 74.99))
+    high = evaluator["Electron-ID-SF"].evaluate(egm_year[year], "sf", "RecoAbove75", flateta, np.clip(flatpt, 75., None))
+    weight = np.where(flatpt<75., mid, high)
     return ak.unflatten(weight, counts=counts)
-    #get_ele_reco_err_above20[year]=lookup_tools.dense_lookup.dense_lookup(ele_reco_hist.variances() ** 0.05, ele_reco_hist.axes)
-    
+
 
 
 ####
 # Photon ID scale factor
-# https://twiki.cern.ch/twiki/bin/viewauth/CMS/EgammaSFJSON
-# https://gitlab.cern.ch/cms-nanoAOD/jsonpog-integration/-/tree/master/POG/EGM
-# /cvmfs/cms.cern.ch/rsync/cms-nanoAOD/jsonpog-integration
+# https://egammapog.docs.cern.ch/Run3/Run3_phoCutBasedID/
+# photon.json.gz, correction "Photon-ID-SF" (cut-based RunIII Winter22 V1), pt >= 20 GeV.
+# EGM asks for dedicated studies when the standard ID is used above 200 GeV.
 ####
 
-def get_pho_tight_id_sf(year, eta, pt):
-    evaluator = correctionlib.CorrectionSet.from_file(f'{path}/EGammaSF/'+year+'_UL/photon.json.gz')
+def get_pho_id_sf(year, wp, eta, pt, valtype="sf"):
+    evaluator = correctionlib.CorrectionSet.from_file(pog_file('EGM', year, 'photon.json.gz'))
 
-    flateta, counts = ak.flatten(eta), ak.num(eta)
+    flateta, counts = flat(eta)
+    flatpt, _ = flat(ak.where((pt<20.),ak.full_like(pt,20.),pt))
 
-    pt  = ak.where((pt<20.),ak.full_like(pt,20.),pt)
-    flatpt = ak.flatten(pt)
-    
-    weight = evaluator["UL-Photon-ID-SF"].evaluate(year, "sf", "Tight", flateta, flatpt)
+    weight = evaluator["Photon-ID-SF"].evaluate(egm_year[year], valtype, wp, flateta, flatpt)
 
     return ak.unflatten(weight, counts=counts)
 
+def get_pho_tight_id_sf(year, eta, pt):
+    return get_pho_id_sf(year, "Tight", eta, pt)
 
 def get_pho_loose_id_sf(year, eta, pt):
-    evaluator = correctionlib.CorrectionSet.from_file(f'{path}/EGammaSF/'+year+'_UL/photon.json.gz')
-
-    flateta, counts = ak.flatten(eta), ak.num(eta)
-    
-    pt  = ak.where((pt<20.),ak.full_like(pt,20.),pt)
-    flatpt = ak.flatten(pt)
-    
-    weight = evaluator["UL-Photon-ID-SF"].evaluate(year, "sf", "Loose", flateta, flatpt)
-
-    return ak.unflatten(weight, counts=counts)
+    return get_pho_id_sf(year, "Loose", eta, pt)
 
 
 #### 
@@ -251,78 +217,40 @@ def get_pho_trig_weight(year, pt):
 
 ####
 # Muon ID scale factor
-# https://twiki.cern.ch/twiki/bin/view/CMS/MuonUL2018n?topic=MuonUL2018
-# jsonPOG: https://gitlab.cern.ch/cms-nanoAOD/jsonpog-integration/-/tree/master/POG/MUO
-# /cvmfs/cms.cern.ch/rsync/cms-nanoAOD/jsonpog-integration
+# https://muon-wiki.docs.cern.ch/guidelines/corrections/
+# muon_Z.json.gz (medium-pT measurements on Z events), inputs: eta in [-2.4, 2.4], pt >= 10 GeV.
+# MUO: systematic uncertainties correlated among data-taking periods, statistical ones uncorrelated.
 ####
 
-def get_mu_loose_id_sf (year, eta, pt):
-    evaluator = correctionlib.CorrectionSet.from_file(f'{path}/MuonSF/'+year+'_UL/muon_Z.json.gz')
+def get_mu_sf(year, key, eta, pt, valtype="nominal"):
+    evaluator = correctionlib.CorrectionSet.from_file(pog_file('MUO', year, 'muon_Z.json.gz'))
 
-    eta = ak.where((eta>2.399), ak.full_like(eta,2.399), eta)
-    flateta, counts = ak.flatten(eta), ak.num(eta)
+    flateta, counts = flat(eta)
+    flateta = np.clip(flateta, -2.399, 2.399)
+    flatpt, _ = flat(ak.where((pt<10.),ak.full_like(pt,10.),pt))
 
-    pt  = ak.where((pt<15.),ak.full_like(pt,15.),pt)
-    flatpt = ak.flatten(pt)
-    
-    if year == '2018':
-        weight = evaluator["NUM_LooseID_DEN_TrackerMuons"].evaluate(year+'_UL', flateta, flatpt, "sf")
-    else:
-        weight = evaluator["NUM_LooseID_DEN_genTracks"].evaluate(year+'_UL', flateta, flatpt, "sf")
+    weight = evaluator[key].evaluate(flateta, flatpt, valtype)
 
     return ak.unflatten(weight, counts=counts)
+
+def get_mu_loose_id_sf (year, eta, pt):
+    return get_mu_sf(year, "NUM_LooseID_DEN_TrackerMuons", eta, pt)
 
 def get_mu_tight_id_sf (year, eta, pt):
-    evaluator = correctionlib.CorrectionSet.from_file(f'{path}/MuonSF/'+year+'_UL/muon_Z.json.gz')
-    
-    eta = ak.where((eta>2.399), ak.full_like(eta,2.399), eta)
-    flateta, counts = ak.flatten(eta), ak.num(eta)
-
-    pt  = ak.where((pt<15.),ak.full_like(pt,15.),pt)
-    flatpt = ak.flatten(pt)
-    
-    if year == '2018':
-        weight = evaluator["NUM_TightID_DEN_TrackerMuons"].evaluate(year+'_UL', flateta, flatpt, "sf")
-    else:
-        weight = evaluator["NUM_TightID_DEN_genTracks"].evaluate(year+'_UL', flateta, flatpt, "sf")
-    
-    return ak.unflatten(weight, counts=counts)
-
-
+    return get_mu_sf(year, "NUM_TightID_DEN_TrackerMuons", eta, pt)
 
 
 ####
 # Muon Iso scale factor
-# https://twiki.cern.ch/twiki/bin/view/CMS/MuonUL2018n?topic=MuonUL2018
-# jsonPOG: https://gitlab.cern.ch/cms-nanoAOD/jsonpog-integration/-/tree/master/POG/MUO
-# /cvmfs/cms.cern.ch/rsync/cms-nanoAOD/jsonpog-integration
+# muon_Z.json.gz. Measured on Drell-Yan events: MUO notes they may not be representative
+# of high jet multiplicity or boosted topologies.
 ####
 
 def get_mu_loose_iso_sf (year, eta, pt):
-    evaluator = correctionlib.CorrectionSet.from_file(f'{path}/MuonSF/'+year+'_UL/muon_Z.json.gz')
-
-    eta = ak.where((eta>2.399), ak.full_like(eta,2.399), eta)
-    flateta, counts = ak.flatten(eta), ak.num(eta)
-
-    pt  = ak.where((pt<15.),ak.full_like(pt,15.),pt)
-    flatpt = ak.flatten(pt)
-    
-    weight = evaluator["NUM_LooseRelIso_DEN_LooseID"].evaluate(year+'_UL', flateta, flatpt, "sf")
-
-    return ak.unflatten(weight, counts=counts)
+    return get_mu_sf(year, "NUM_LoosePFIso_DEN_LooseID", eta, pt)
 
 def get_mu_tight_iso_sf (year, eta, pt):
-    evaluator = correctionlib.CorrectionSet.from_file(f'{path}/MuonSF/'+year+'_UL/muon_Z.json.gz')
-
-    eta = ak.where((eta>2.399), ak.full_like(eta,2.399), eta)
-    flateta, counts = ak.flatten(eta), ak.num(eta)
-
-    pt  = ak.where((pt<15.),ak.full_like(pt,15.),pt)
-    flatpt = ak.flatten(pt)
-    
-    weight = evaluator["NUM_TightRelIso_DEN_TightIDandIPCut"].evaluate(year+'_UL', flateta, flatpt, "sf")
-
-    return ak.unflatten(weight, counts=counts)
+    return get_mu_sf(year, "NUM_TightPFIso_DEN_TightID", eta, pt)
 
 ###
 # Muon scale and resolution (i.e. Rochester)
@@ -344,58 +272,29 @@ for year in ['2016postVFP', '2016preVFP', '2017','2018']:
 
 ####
 # PU weight
-# https://gitlab.cern.ch/cms-nanoAOD/jsonpog-integration/-/tree/master/POG/LUM
+# https://twiki.cern.ch/twiki/bin/view/CMS/LumiRecommendationsRun3
+# puWeights_BCDEFGHI.json.gz: derived for the full 2024 golden JSON (eras B-I)
+# with the recommended 69.2 mb inelastic cross section.
 ####
 #trueint = events.Pileup.nTrueInt
-def get_pu_weight(year, trueint):
-    correction = {'2018': 'Collisions18_UltraLegacy_goldenJSON',
-                  '2017': 'Collisions17_UltraLegacy_goldenJSON',
-                  '2016preVFP': 'Collisions16_UltraLegacy_goldenJSON',
-                  '2016postVFP':'Collisions16_UltraLegacy_goldenJSON'}
-    evaluator = correctionlib.CorrectionSet.from_file(f'{path}/PUweight/'+year+'_UL/puWeights.json.gz')
-    weight = evaluator[correction[year]].evaluate(trueint, 'nominal')
+def get_pu_weight(year, trueint, variation='nominal'):
+    files = {'2024': 'puWeights_BCDEFGHI.json.gz'}
+    correction = {'2024': 'Collisions24_BCDEFGHI_goldenJSON'}
+    evaluator = correctionlib.CorrectionSet.from_file(pog_file('LUM', year, files[year]))
+    weight = evaluator[correction[year]].evaluate(np.asarray(trueint).astype(np.float64), variation)
 
     return weight
 
 
 ####
 # XY MET Correction
-# https://gitlab.cern.ch/cms-nanoAOD/jsonpog-integration/-/tree/master/POG/JME
-# https://twiki.cern.ch/twiki/bin/viewauth/CMS/MissingETRun2Corrections#xy_Shift_Correction_MET_phi_modu
+# https://cms-jme-jmar.docs.cern.ch/recommendations/met/corrections/
+# No xy correction is provided for 2024: the inputs are returned unchanged.
 ####
 
-# https://lathomas.web.cern.ch/lathomas/METStuff/XYCorrections/
-# correction_labels = ["metphicorr_pfmet_mc", "metphicorr_puppimet_mc", "metphicorr_pfmet_data", "metphicorr_puppimet_data"]
-
 def XY_MET_Correction(year, npv, run, pt, phi, isData):
-    
-    npv = ak.where((npv>200),ak.full_like(npv,200),npv)
-    pt  = ak.where((pt>1000.),ak.full_like(pt,1000.),pt)
 
-    if '2016preVFP' in year:
-        #run = ak.where((run<271036),ak.full_like(run,271036),run)
-        run = ak.where((run>278771),ak.full_like(run,278771),run)
-    if '2016postVFP' in year:
-        #run = ak.where((run<271036),ak.full_like(run,271036),run)
-        run = ak.where((run>284045),ak.full_like(run,284045),run)
-    if '2017' in year:
-        #run = ak.where((run<294927),ak.full_like(run,294927),run)
-        run = ak.where((run>306463),ak.full_like(run,306463),run)
-    if '2018' in year:
-        #run = ak.where((run<314472),ak.full_like(run,314472),run)
-        run = ak.where((run>325274),ak.full_like(run,325274),run)
-        
-    evaluator = correctionlib.CorrectionSet.from_file(f'{path}/JetMETCorr/'+year+'_UL/met.json.gz')
-
-    if isData:
-        corrected_pt = evaluator['pt_metphicorr_pfmet_data'].evaluate(pt,phi,npv,run)
-        corrected_phi = evaluator['phi_metphicorr_pfmet_data'].evaluate(pt,phi,npv,run)
-
-    if not isData:
-        corrected_pt = evaluator['pt_metphicorr_pfmet_mc'].evaluate(pt,phi,npv,run)
-        corrected_phi = evaluator['phi_metphicorr_pfmet_mc'].evaluate(pt,phi,npv,run)
-
-    return corrected_pt, corrected_phi
+    return pt, phi
 
 
 ####
@@ -587,24 +486,31 @@ class BTagCorrector:
         wp['loose'] = 'L'
         wp['medium'] = 'M'
         wp['tight'] = 'T'
+        wp['xtight'] = 'XT'
+        wp['xxtight'] = 'XXT'
         self._wp = wp[workingpoint]
 
+        # https://btv-wiki.docs.cern.ch/ScaleFactors/Run3Summer24/
+        # btagging.json.gz, fixed working point scale factors for UParTAK4 (the only tagger supported in Summer24):
+        #   UParTAK4_light  : light (udsg) jets
+        #   UParTAK4_mujets : b and c jets, from muon-enriched QCD events
+        #   UParTAK4_comb   : b and c jets, mujets combined with ttbar events. BTV: not to be used by
+        #                     measurements overlapping with its ttbar phase space (e-mu >= 2 jets, e/mu == 4 jets).
+        # The single-lepton control regions of this analysis overlap with that phase space,
+        # so the mujets scale factors are used for b and c jets.
+        # Uncertainties: up/down_correlated (systematic) and up/down_uncorrelated (statistical)
+        # are to be correlated/decorrelated between data-taking years.
+        btvfile = correctionlib.CorrectionSet.from_file(pog_file('BTV', year, 'btagging.json.gz'))
         btvjson = {}
-        btvjson['deepflav'] = {
-            'incl': correctionlib.CorrectionSet.from_file(f'{path}/BtagSF/'+year+'_UL/btagging.json.gz')["deepJet_incl"],
-            'comb': correctionlib.CorrectionSet.from_file(f'{path}/BtagSF/'+year+'_UL/btagging.json.gz')["deepJet_comb"],
-        }
-        btvjson['deepcsv'] = {
-            'incl': correctionlib.CorrectionSet.from_file(f'{path}/BtagSF/'+year+'_UL/btagging.json.gz')["deepCSV_incl"],
-            'comb': correctionlib.CorrectionSet.from_file(f'{path}/BtagSF/'+year+'_UL/btagging.json.gz')["deepCSV_comb"],
+        btvjson['upartak4'] = {
+            'incl': btvfile["UParTAK4_light"],
+            'comb': btvfile["UParTAK4_mujets"],
         }
         self.sf = btvjson[tagger]
 
+        # b-tagging efficiencies in simulation, to be produced with the btageff processor on the 2024 samples.
         files = {
-            '2016preVFP': 'btageff2016preVFP.merged',
-            '2016postVFP': 'btageff2016postVFP.merged',
-            '2017': 'btageff2017.merged',
-            '2018': 'btageff2018.merged',
+            '2024': 'btageff2024.merged',
         }
         filename = f'{path}/../hists/'+files[year]
         btag_file = load(filename)
@@ -676,7 +582,7 @@ class BTagCorrector:
             ak.where(
                 (flavor==4),
                 ak.unflatten(self.sf['comb'].evaluate('down_correlated', self._wp, ak.full_like(flatflavor, 4.), flateta, flatpt), counts=counts),
-                ak.unflatten(self.sf['comb'].evaluate('down_correlated', self._wp, ak.full_like(flatflavor, 4.), flateta, flatpt), counts=counts)
+                ak.unflatten(self.sf['comb'].evaluate('down_correlated', self._wp, ak.full_like(flatflavor, 5.), flateta, flatpt), counts=counts)
             )
         )
         sf_bc_up_uncorrelated = ak.where(

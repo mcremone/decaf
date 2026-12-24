@@ -242,10 +242,61 @@ def isGoodAK8(fj, year='2024'):
 def isGoodAK4(j, year):
 
     # NanoAODv15: AK4 jets are PUPPI jets, so no pileup jet ID is applied.
+    # Acceptance, jet ID and the two energy-fraction requirements follow the
+    # Run 3 mono-jet analysis (AN-2023/206); the pT threshold is our own.
     mask = (
         (j.pt > 30)
-        & (abs(j.eta) < 2.4)
+        & (abs(j.eta) < 2.5)
         & passJetID(j, 'AK4PUPPI_Tight', year)
+        & (j.muEF < 0.1)
+        & (j.chEmEF < 0.4)
+        )
+
+    return mask
+
+
+def isCleanLeadingAK4(j):
+
+    # Requirements on the leading AK4 jet against non-collision backgrounds,
+    # as in the Run 3 mono-jet analysis (AN-2023/206).
+    mask = (j.chHEF > 0.1) & (j.neHEF < 0.8)
+
+    return mask
+
+
+def isVetoMapJet(j, mu, year='2024'):
+    """
+    Jets inside the regions of the JME jet veto map. Events with at least one
+    such jet are to be rejected, in data and simulation.
+    https://cms-jerc.web.cern.ch/Recommendations/#jet-veto-maps
+    Jet selection as in the Run 3 mono-jet analysis (AN-2023/206): pT > 15 GeV,
+    tight jet ID, (neEmEF + chEmEF) < 0.9, no PF muon within dR < 0.2.
+    """
+    import awkward as ak
+    import numpy as np
+    import correctionlib
+
+    files = {
+        '2024': '/cvmfs/cms-griddata.cern.ch/cat/metadata/JME/Run3-24CDEReprocessingFGHIPrompt-Summer24-NanoAODv15/latest/jetvetomaps.json.gz',
+    }
+    maps = {
+        '2024': 'Summer24Prompt24_RunBCDEFGHI_V1',
+    }
+    vetomap = correctionlib.CorrectionSet.from_file(files[year])[maps[year]]
+
+    counts = ak.num(j, axis=1)
+    # The map is defined for |eta| < 5.191 and |phi| < pi.
+    eta = np.clip(np.asarray(ak.flatten(j.eta, axis=1)).astype(np.float64), -5.19, 5.19)
+    phi = np.clip(np.asarray(ak.flatten(j.phi, axis=1)).astype(np.float64), -3.1415, 3.1415)
+    inmap = ak.unflatten(np.asarray(vetomap.evaluate('jetvetomap', eta, phi)) > 0, counts)
+
+    pfmu = mu[mu.isPFcand]
+    mask = (
+        (j.pt > 15)
+        & passJetID(j, 'AK4PUPPI_Tight', year)
+        & ((j.neEmEF + j.chEmEF) < 0.9)
+        & ak.all(j.metric_table(pfmu) > 0.2, axis=2)
+        & inmap
         )
 
     return mask
@@ -287,6 +338,8 @@ ids["isLooseTau"] = isLooseTau
 ids["isLoosePhoton"] = isLoosePhoton
 ids["isTightPhoton"] = isTightPhoton
 ids["isGoodAK4"] = isGoodAK4
+ids["isCleanLeadingAK4"] = isCleanLeadingAK4
+ids["isVetoMapJet"] = isVetoMapJet
 ids["isSoftAK4"] = isSoftAK4
 ids["isGoodAK15"] = isGoodAK15
 ids["isGoodAK8"] = isGoodAK8

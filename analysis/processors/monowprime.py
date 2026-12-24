@@ -327,7 +327,6 @@ class AnalysisProcessor(processor.ProcessorABC):
         isLooseTau      = self._ids['isLooseTau']      
         isLoosePhoton   = self._ids['isLoosePhoton']   
         isGoodAK4       = self._ids['isGoodAK4']       
-        isCleanLeadingAK4 = self._ids['isCleanLeadingAK4']
         passJetID       = self._ids['passJetID']
         passJetVetoMap  = self._common['passJetVetoMap']
         isGoodAK8       = self._ids['isGoodAK8']       
@@ -756,8 +755,6 @@ class AnalysisProcessor(processor.ProcessorABC):
         selection.add('noHEMj', noHEMj)
         # Jet veto map: an event selection, to be evaluated on jets with the final energy corrections.
         selection.add('jetvetomap', passJetVetoMap(j, events.Muon, passJetID(j, 'AK4PUPPI_Tight', self._year), self._year))
-        # Events without a clean AK4 jet are not affected by the leading-jet cleaning.
-        selection.add('leading_j_clean', ak.fill_none(isCleanLeadingAK4(leading_j), True))
         selection.add('noHEMmet', noHEMmet)
         selection.add('met100',(met.pt>100))
         selection.add('msd40',(leading_fj.msd_corr>40))
@@ -767,12 +764,12 @@ class AnalysisProcessor(processor.ProcessorABC):
         selection.add('calo_qcdcr', ((abs(calomet.pt - met.pt) / u['qcdcr'].r)<0.5))
 
         regions = {
-            'sr': ['msd40','fatjet', 'noHEMj','iszeroL','noextrab','met_filters','jetvetomap','leading_j_clean','met_triggers','noHEMmet'],
-            'wmcr': ['msd40','isoneM','fatjet','noextrab','noHEMj','met_filters','jetvetomap','leading_j_clean','met_triggers'],
-            'tmcr': ['msd40','isoneM','fatjet','extrab','noHEMj','met_filters','jetvetomap','leading_j_clean','met_triggers'],
-            'wecr': ['msd40','isoneE','fatjet','noextrab','noHEMj','met_filters','jetvetomap','leading_j_clean','singleelectron_triggers','met100'],
-            'tecr': ['msd40','isoneE','fatjet','extrab','noHEMj','met_filters','jetvetomap','leading_j_clean','singleelectron_triggers','met100'],
-            'qcdcr': ['recoil_qcdcr','mindphi_qcdcr','minDphi_qcdcr','calo_qcdcr','msd40','fatjet', 'noHEMj','iszeroL','noextrab','met_filters','jetvetomap','leading_j_clean','met_triggers','noHEMmet'],
+            'sr': ['msd40','fatjet', 'noHEMj','iszeroL','noextrab','met_filters','jetvetomap','met_triggers','noHEMmet'],
+            'wmcr': ['msd40','isoneM','fatjet','noextrab','noHEMj','met_filters','jetvetomap','met_triggers'],
+            'tmcr': ['msd40','isoneM','fatjet','extrab','noHEMj','met_filters','jetvetomap','met_triggers'],
+            'wecr': ['msd40','isoneE','fatjet','noextrab','noHEMj','met_filters','jetvetomap','singleelectron_triggers','met100'],
+            'tecr': ['msd40','isoneE','fatjet','extrab','noHEMj','met_filters','jetvetomap','singleelectron_triggers','met100'],
+            'qcdcr': ['recoil_qcdcr','mindphi_qcdcr','minDphi_qcdcr','calo_qcdcr','msd40','fatjet', 'noHEMj','iszeroL','noextrab','met_filters','jetvetomap','met_triggers','noHEMmet'],
         }
 
         def normalize(val, cut):

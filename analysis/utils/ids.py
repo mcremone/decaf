@@ -250,15 +250,6 @@ def isGoodAK4(j, year):
     return mask
 
 
-def isCleanLeadingAK4(j):
-
-    # Requirements on the leading AK4 jet against non-collision backgrounds,
-    # as in the Run 3 mono-jet analysis (AN-2023/206).
-    mask = (j.chHEF > 0.1) & (j.neHEF < 0.8)
-
-    return mask
-
-
 def isSoftAK4(j, year):
 
     def puId_cut_low_pt(jet_pt):
@@ -295,7 +286,6 @@ ids["isSoftMuon"] = isSoftMuon
 ids["isLooseTau"] = isLooseTau
 ids["isLoosePhoton"] = isLoosePhoton
 ids["isGoodAK4"] = isGoodAK4
-ids["isCleanLeadingAK4"] = isCleanLeadingAK4
 ids["isSoftAK4"] = isSoftAK4
 ids["isGoodAK15"] = isGoodAK15
 ids["isGoodAK8"] = isGoodAK8

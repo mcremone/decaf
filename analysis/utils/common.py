@@ -15,6 +15,50 @@ def sigmoid(x,a,b,c,d):
 
 
 #########
+## Jet veto map
+## https://cms-jerc.web.cern.ch/Recommendations/#jet-veto-maps
+## Event selection: events with at least one jet inside a vetoed region are
+## rejected, in data and simulation. To be called on jets with the final energy
+## corrections applied.
+## Jet selection as in the Run 3 mono-jet analysis (AN-2023/206): pT > 15 GeV,
+## tight jet ID, (neEmEF + chEmEF) < 0.9, no PF muon within dR < 0.2.
+
+def passJetVetoMap(j, mu, tightid, year='2024'):
+    """
+    j: AK4 jets, mu: muons, tightid: per-jet mask of the tight jet ID.
+    Returns one boolean per event, True if the event passes the veto.
+    """
+    import awkward as ak
+    import numpy as np
+    import correctionlib
+
+    files = {
+        '2024': '/cvmfs/cms-griddata.cern.ch/cat/metadata/JME/Run3-24CDEReprocessingFGHIPrompt-Summer24-NanoAODv15/latest/jetvetomaps.json.gz',
+    }
+    maps = {
+        '2024': 'Summer24Prompt24_RunBCDEFGHI_V1',
+    }
+    vetomap = correctionlib.CorrectionSet.from_file(files[year])[maps[year]]
+
+    counts = ak.num(j, axis=1)
+    # The map is defined for |eta| < 5.191 and |phi| < pi.
+    eta = np.clip(np.asarray(ak.flatten(j.eta, axis=1)).astype(np.float64), -5.19, 5.19)
+    phi = np.clip(np.asarray(ak.flatten(j.phi, axis=1)).astype(np.float64), -3.1415, 3.1415)
+    inmap = ak.unflatten(np.asarray(vetomap.evaluate('jetvetomap', eta, phi)) > 0, counts)
+
+    pfmu = mu[mu.isPFcand]
+    vetojet = (
+        (j.pt > 15)
+        & tightid
+        & ((j.neEmEF + j.chEmEF) < 0.9)
+        & ak.all(j.metric_table(pfmu) > 0.2, axis=2)
+        & inmap
+        )
+
+    return ~ak.any(vetojet, axis=1)
+
+
+#########
 ## BTag wp
 ## 2024 (Summer24): only the UParTAK4 tagger is supported by BTV.
 ## https://btv-wiki.docs.cern.ch/ScaleFactors/Run3Summer24/
@@ -37,6 +81,7 @@ btagWPs = {
 common = {}
 common['match'] = match
 common['sigmoid'] = sigmoid
+common['passJetVetoMap'] = passJetVetoMap
 common['btagWPs'] = btagWPs
 path = "decaf/analysis/data/" if "srv" in os.getcwd() else "data/"   ### to make it run with coffea4bees
 save(common, f'{path}/common.coffea')

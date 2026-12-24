@@ -326,10 +326,10 @@ class AnalysisProcessor(processor.ProcessorABC):
         isTightMuon     = self._ids['isTightMuon']     
         isLooseTau      = self._ids['isLooseTau']      
         isLoosePhoton   = self._ids['isLoosePhoton']   
-        isTightPhoton   = self._ids['isTightPhoton']   
         isGoodAK4       = self._ids['isGoodAK4']       
         isCleanLeadingAK4 = self._ids['isCleanLeadingAK4']
-        isVetoMapJet    = self._ids['isVetoMapJet']
+        passJetID       = self._ids['passJetID']
+        passJetVetoMap  = self._common['passJetVetoMap']
         isGoodAK8       = self._ids['isGoodAK8']       
         isHEMJet        = self._ids['isHEMJet']        
         
@@ -500,7 +500,6 @@ class AnalysisProcessor(processor.ProcessorABC):
         j = events.Jet
         j['isgood'] = isGoodAK4(j, self._year)
         j['isHEM'] = isHEMJet(j)
-        j['isvetomap'] = isVetoMapJet(j, events.Muon, self._year)
         j['isclean'] = (
             ak.all(j.metric_table(mu_loose) > 0.4, axis=2)
             & ak.all(j.metric_table(e_loose) > 0.4, axis=2)
@@ -529,7 +528,6 @@ class AnalysisProcessor(processor.ProcessorABC):
         j_niso=ak.num(j_iso, axis=1)
         j_nbtagL=ak.num(j_btagL, axis=1)
         j_nHEM = ak.num(j_HEM, axis=1)
-        j_nvetomap = ak.num(j[j.isvetomap], axis=1)
         leading_j = ak.firsts(j_clean)
 
         ###
@@ -756,7 +754,8 @@ class AnalysisProcessor(processor.ProcessorABC):
         selection.add('extrab', (j_nbtagL>0))
         selection.add('fatjet', (fj_nclean>0))
         selection.add('noHEMj', noHEMj)
-        selection.add('jetvetomap', (j_nvetomap==0))
+        # Jet veto map: an event selection, to be evaluated on jets with the final energy corrections.
+        selection.add('jetvetomap', passJetVetoMap(j, events.Muon, passJetID(j, 'AK4PUPPI_Tight', self._year), self._year))
         # Events without a clean AK4 jet are not affected by the leading-jet cleaning.
         selection.add('leading_j_clean', ak.fill_none(isCleanLeadingAK4(leading_j), True))
         selection.add('noHEMmet', noHEMmet)

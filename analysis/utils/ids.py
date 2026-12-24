@@ -108,6 +108,8 @@ def isSoftMuon(mu):
 ## Tau_idDeepTau2018v2p5VSmu:
 ## 1 = VLoose, 2 = Loose, 3 = Medium, 4 = Tight
 ## The Loose VSjet working point is used, as in the Run 3 mono-jet analysis (AN-2023/206).
+## The 2024 scale factors are provided for VSjet working points combined with the
+## VVLoose or Tight VSe working point; VVLoose is used here.
 ######
 
 
@@ -120,7 +122,7 @@ def isLooseTau(tau):
         & tau.idDecayModeNewDMs
         & ~(tau.decayMode == 5)
         & ~(tau.decayMode == 6)
-        #& (tau.idDeepTau2018v2p5VSe >= 2)
+        & (tau.idDeepTau2018v2p5VSe >= 2)
         & (tau.idDeepTau2018v2p5VSjet >= 4)
         #& (tau.idDeepTau2018v2p5VSmu >= 1)
     )
@@ -149,13 +151,6 @@ def isLoosePhoton(pho):
     )
     
     return mask&(pho.electronVeto)
-
-
-def isTightPhoton(pho):
-    
-    mask = (pho.pt > 230) & (pho.cutBased == 3)
-    
-    return mask&(pho.isScEtaEB)&(pho.electronVeto) #tight photons are barrel only
 
 
 ######
@@ -264,43 +259,6 @@ def isCleanLeadingAK4(j):
     return mask
 
 
-def isVetoMapJet(j, mu, year='2024'):
-    """
-    Jets inside the regions of the JME jet veto map. Events with at least one
-    such jet are to be rejected, in data and simulation.
-    https://cms-jerc.web.cern.ch/Recommendations/#jet-veto-maps
-    Jet selection as in the Run 3 mono-jet analysis (AN-2023/206): pT > 15 GeV,
-    tight jet ID, (neEmEF + chEmEF) < 0.9, no PF muon within dR < 0.2.
-    """
-    import awkward as ak
-    import numpy as np
-    import correctionlib
-
-    files = {
-        '2024': '/cvmfs/cms-griddata.cern.ch/cat/metadata/JME/Run3-24CDEReprocessingFGHIPrompt-Summer24-NanoAODv15/latest/jetvetomaps.json.gz',
-    }
-    maps = {
-        '2024': 'Summer24Prompt24_RunBCDEFGHI_V1',
-    }
-    vetomap = correctionlib.CorrectionSet.from_file(files[year])[maps[year]]
-
-    counts = ak.num(j, axis=1)
-    # The map is defined for |eta| < 5.191 and |phi| < pi.
-    eta = np.clip(np.asarray(ak.flatten(j.eta, axis=1)).astype(np.float64), -5.19, 5.19)
-    phi = np.clip(np.asarray(ak.flatten(j.phi, axis=1)).astype(np.float64), -3.1415, 3.1415)
-    inmap = ak.unflatten(np.asarray(vetomap.evaluate('jetvetomap', eta, phi)) > 0, counts)
-
-    pfmu = mu[mu.isPFcand]
-    mask = (
-        (j.pt > 15)
-        & passJetID(j, 'AK4PUPPI_Tight', year)
-        & ((j.neEmEF + j.chEmEF) < 0.9)
-        & ak.all(j.metric_table(pfmu) > 0.2, axis=2)
-        & inmap
-        )
-
-    return mask
-
 def isSoftAK4(j, year):
 
     def puId_cut_low_pt(jet_pt):
@@ -336,10 +294,8 @@ ids["isTightMuon"] = isTightMuon
 ids["isSoftMuon"] = isSoftMuon
 ids["isLooseTau"] = isLooseTau
 ids["isLoosePhoton"] = isLoosePhoton
-ids["isTightPhoton"] = isTightPhoton
 ids["isGoodAK4"] = isGoodAK4
 ids["isCleanLeadingAK4"] = isCleanLeadingAK4
-ids["isVetoMapJet"] = isVetoMapJet
 ids["isSoftAK4"] = isSoftAK4
 ids["isGoodAK15"] = isGoodAK15
 ids["isGoodAK8"] = isGoodAK8

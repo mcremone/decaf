@@ -148,12 +148,17 @@ def isLoosePhoton(pho):
 
 ######
 ## Jet
-## https://twiki.cern.ch/twiki/bin/view/CMS/JetID13TeVUL
-## Tight working point including lepton veto (TightLepVeto)
-##
-## For Jet ID flags, bit1 is Loose (always false in 2017 since it does not
-## exist), bit2 is Tight, bit3 is TightLepVeto. The POG recommendation is to
-## use Tight Jet ID as the standard Jet ID.
+## https://cms-jme-jmar.docs.cern.ch/recommendations/jet-identification/
+## NanoAODv15 no longer stores Jet_jetId and FatJet_jetId: the jet ID is
+## evaluated from the JME jetid.json.gz file (passJetID below).
+## JME recommends the Tight working point with lepton veto unless the analysis
+## applies its own jet-lepton cleaning, as done here; the Tight working point
+## is therefore used.
+## The pileup jet ID and the jet veto map are in common.py and are applied in
+## the processor.
+######
+
+
 def passJetID(jets, key, year='2024'):
     """
     Jet ID for NanoAODv15, where Jet_jetId and FatJet_jetId are no longer stored.

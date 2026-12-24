@@ -97,20 +97,6 @@ def get_ele_trig_weight(year, eta, pt, variation="central"):
     return evaluator["sf"].evaluate(year, variation, pt, eta)
 
 
-
-def get_mu_trig_weight(year, eta, pt):
-    # muon_Z.json.gz: single-muon trigger scale factors for tight ID + tight PF isolation muons.
-    # Not used by the analysis as long as the muon control regions are triggered with JetMET.
-    evaluator = correctionlib.CorrectionSet.from_file(pog_file('MUO', year, 'muon_Z.json.gz'))
-
-    pt = ak.where(pt < 26, 26, pt)
-
-    trigger_keys = {'2024': 'NUM_IsoMu24_DEN_CutBasedIdTight_and_PFIsoTight'}
-
-    weight = evaluator[trigger_keys[year]].evaluate(eta, pt, "nominal")
-    return weight
-
-
 ####
 # Electron Reco scale factor
 # electron.json.gz, correction "Electron-ID-SF", working points
@@ -142,30 +128,6 @@ def get_ele_reco_sf_above20(year, eta, pt):
     weight = np.where(flatpt<75., mid, high)
     return ak.unflatten(weight, counts=counts)
 
-
-
-####
-# Photon ID scale factor
-# https://egammapog.docs.cern.ch/Run3/Run3_phoCutBasedID/
-# photon.json.gz, correction "Photon-ID-SF" (cut-based RunIII Winter22 V1), pt >= 20 GeV.
-# EGM asks for dedicated studies when the standard ID is used above 200 GeV.
-####
-
-def get_pho_id_sf(year, wp, eta, pt, valtype="sf"):
-    evaluator = correctionlib.CorrectionSet.from_file(pog_file('EGM', year, 'photon.json.gz'))
-
-    flateta, counts = flat(eta)
-    flatpt, _ = flat(ak.where((pt<20.),ak.full_like(pt,20.),pt))
-
-    weight = evaluator["Photon-ID-SF"].evaluate(egm_year[year], valtype, wp, flateta, flatpt)
-
-    return ak.unflatten(weight, counts=counts)
-
-def get_pho_tight_id_sf(year, eta, pt):
-    return get_pho_id_sf(year, "Tight", eta, pt)
-
-def get_pho_loose_id_sf(year, eta, pt):
-    return get_pho_id_sf(year, "Loose", eta, pt)
 
 
 ####
@@ -652,13 +614,10 @@ corrections = {
     #'get_ele_reco_err_below20': get_ele_reco_err_below20,
     'get_ele_reco_sf_above20':  get_ele_reco_sf_above20,
     #'get_ele_reco_err_above20': get_ele_reco_err_above20,
-    'get_pho_loose_id_sf':      get_pho_loose_id_sf,
-    'get_pho_tight_id_sf':      get_pho_tight_id_sf,
     'get_mu_loose_id_sf':       get_mu_loose_id_sf,
     'get_mu_tight_id_sf':       get_mu_tight_id_sf,
     'get_mu_loose_iso_sf':      get_mu_loose_iso_sf,
     'get_mu_tight_iso_sf':      get_mu_tight_iso_sf,
-    'get_mu_trig_weight':       get_mu_trig_weight,
     'get_pu_weight':            get_pu_weight,
     'get_nlo_ewk_weight':       get_nlo_ewk_weight,
     'get_btag_weight':          BTagCorrector,

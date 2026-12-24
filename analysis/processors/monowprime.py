@@ -565,7 +565,10 @@ class AnalysisProcessor(processor.ProcessorABC):
         # not applied here: 1% on the mass scale, 2% on the mass resolution; provisional for 2024.
         # The subjets are taken from events.SubJet, not from fj.subjets: that cross-reference returns the
         # subjets as stored in the file, without the corrections and variations applied in process.
-        fj['msd_corr'] = events.SubJet._apply_global_index(fj.subJetIdxG).sum().mass
+        sd = events.SubJet._apply_global_index(fj.subJetIdxG).sum()
+        fj['msd_corr'] = sd.mass
+        # Soft-drop (groomed) pT, from the same subjets. Not used yet: fj.pt is the AK8 jet pT with the AK8 corrections.
+        fj['ptsd'] = sd.pt
         fj['isclean'] = (
             ak.all(fj.metric_table(mu_loose) > 0.8, axis=2)
             & ak.all(fj.metric_table(e_loose) > 0.8, axis=2)

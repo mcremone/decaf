@@ -197,10 +197,9 @@ def get_mu_tight_iso_sf (year, eta, pt):
 # recommended for Run 3, and the high-pT resolution, which is work in progress for 2024.
 ###
 
+# libs/ is found through PYTHONPATH, set by env.sh.
 # The module is stored inside corrections.coffea, so that the processor does not need libs/ in its path.
-import sys
 import cloudpickle
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from libs import MuonScaRe
 cloudpickle.register_pickle_by_value(MuonScaRe)
 

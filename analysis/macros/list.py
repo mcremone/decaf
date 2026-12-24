@@ -32,10 +32,12 @@ parser.add_option('-t', '--transfer', help='transfer', dest='transfer')
 
 
 # Patterns of the processed dataset name in DAS, /<primary dataset>/<pattern>*/NANOAOD*
-# 2024, NanoAODv15. TO BE CHECKED against DAS.
+# 2024, NanoAODv15. Checked against DBS on 2026-12-24 for JetMET and the ttbar samples.
+# Simulation: the conditions are part of the pattern, to leave out the special productions of the same
+# campaign (BTVNanoV15, JMENanoV15, fast simulation); extensions (_ext1, ...) are included.
 campaigns = {}
 campaigns['2024'] = {
-    'MC':   ['RunIII2024Summer24NanoAODv15'],
+    'MC':   ['RunIII2024Summer24NanoAODv15-150X_mcRun3_2024_realistic_v2'],
     'Data': ['Run2024*MINIv6NANOv15'],
 }
 

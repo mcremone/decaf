@@ -21,7 +21,7 @@ def scale(filename):
     print('Sumw extracted')
 
     for key in hists.keys():
-        if key=='sumw': continue
+        if key in ('sumw', 'sumw_theory'): continue
         for dataset in hists[key].keys():
             if 'JetMET' in dataset or 'SingleMuon' in dataset or 'SingleElectron' in dataset or 'SinglePhoton' in dataset or 'EGamma' in dataset or 'BTagMu' in dataset: continue
             hists[key][dataset] *= 1/scale[dataset]

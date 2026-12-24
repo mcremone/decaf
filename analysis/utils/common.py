@@ -79,6 +79,41 @@ def passPileupJetID(j, year='2024'):
 
 
 #########
+## Soft-drop mass
+## https://cms-jme-jmar.docs.cern.ch/recommendations/jet-mass/
+## JME recommendation, all eras: apply the AK4 energy scale and resolution
+## corrections to both soft-drop subjets, then take the invariant mass of their
+## sum. No further mass scale or resolution correction is needed. The mass
+## follows the energy scale and resolution variations when it is recomputed from
+## the varied subjets. Residual uncertainties (not applied here): 1% on the mass
+## scale and 2% on the mass resolution; provisional for 2024.
+## Validated for 50 <= mSD < 300 GeV and AK8 pT >= 100 GeV.
+## To be called in the processor, with subjets that carry the final corrections.
+
+def getSoftDropMass(fj, subjets):
+    """
+    fj: AK8 jets, subjets: the SubJet collection of the same events.
+    Returns the soft-drop mass per AK8 jet (0 if the jet has no subjets).
+    """
+    import awkward as ak
+    import numpy as np
+
+    nsub = ak.num(subjets, axis=1)
+    px, py, pz, energy = 0., 0., 0., 0.
+    for idx in [fj.subJetIdx1, fj.subJetIdx2]:
+        idx = ak.values_astype(idx, np.int64)
+        # A negative or out-of-range index means that the subjet is not available
+        sj = subjets[ak.mask(idx, (idx >= 0) & (idx < nsub))]
+        p = sj.pt*np.cosh(sj.eta)
+        px = px + ak.fill_none(sj.pt*np.cos(sj.phi), 0.)
+        py = py + ak.fill_none(sj.pt*np.sin(sj.phi), 0.)
+        pz = pz + ak.fill_none(sj.pt*np.sinh(sj.eta), 0.)
+        energy = energy + ak.fill_none(np.sqrt(sj.mass**2 + p**2), 0.)
+
+    return np.sqrt(np.maximum(energy**2 - px**2 - py**2 - pz**2, 0.))
+
+
+#########
 ## BTag wp
 ## 2024 (Summer24): only the UParTAK4 tagger is supported by BTV.
 ## https://btv-wiki.docs.cern.ch/ScaleFactors/Run3Summer24/
@@ -102,6 +137,7 @@ common = {}
 common['sigmoid'] = sigmoid
 common['passJetVetoMap'] = passJetVetoMap
 common['passPileupJetID'] = passPileupJetID
+common['getSoftDropMass'] = getSoftDropMass
 common['btagWPs'] = btagWPs
 path = "decaf/analysis/data/" if "srv" in os.getcwd() else "data/"   ### to make it run with coffea4bees
 save(common, f'{path}/common.coffea')

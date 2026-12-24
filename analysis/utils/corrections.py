@@ -7,7 +7,7 @@ import awkward as ak
 import numpy as np
 from coffea import lookup_tools, jetmet_tools, util
 from coffea.lookup_tools import extractor, dense_lookup
-from coffea.jetmet_tools import JECStack, CorrectedJetsFactory, CorrectedMETFactory, CorrectionLibJECStack
+from coffea.jetmet_tools import CorrectionLibJECStack
 
 import uproot
 from coffea.util import save, load
@@ -324,31 +324,6 @@ def get_ttbar_weight(pt):
     return np.exp(0.0615 - 0.0005 * np.clip(pt, 0, 800))
 
 
-# Soft drop mass correction updated for UL. Copied from:
-# https://github.com/jennetd/hbb-coffea/blob/master/boostedhiggs/corrections.py
-# Renamed copy of corrected_msoftdrop() function
-
-msdcorr = correctionlib.CorrectionSet.from_file(f'{path}/msdcorr.json')
-
-def get_msd_corr(fatjets):
-    msdraw = np.sqrt(
-        np.maximum(
-            0.0,
-            (fatjets.subjets * (1 - fatjets.subjets.rawFactor)).sum().mass2,
-        )
-    )
-    msdfjcorr = msdraw / (1 - fatjets.rawFactor)
-
-    corr = msdcorr["msdfjcorr"].evaluate(
-        np.array(ak.flatten(msdfjcorr / fatjets.pt)),
-        np.array(ak.flatten(np.log(fatjets.pt))),
-        np.array(ak.flatten(fatjets.eta)),
-    )
-    corr = ak.unflatten(corr, ak.num(fatjets))
-    corrected_mass = msdfjcorr * corr
-
-    return corrected_mass
-
 from coffea.lookup_tools.correctionlib_wrapper import correctionlib_wrapper
 from coffea.lookup_tools.dense_lookup import dense_lookup
 
@@ -584,6 +559,7 @@ class BTagCorrector:
 ###
 # Jet energy scale and resolution (JME POG, correctionlib), through coffea's built-in tools.
 # Recommendations: https://cms-jme-jerc.docs.cern.ch/recommendations/
+# The soft-drop subjets take the AK4 corrections (JME jet-mass recommendation).
 # get_jec_stack returns the object to hand to coffea's CorrectedJetsFactory in the processor:
 #   stack = get_jec_stack(year, 'AK4PFPuppi', isData)
 #   name_map = stack.blank_name_map   # then fill in the names of the jet fields
@@ -643,249 +619,6 @@ def get_jec_stack(year, jet_type='AK4PFPuppi', isData=False, unc_sources=('Total
         jersf=JERScaleFactor(filename, jer_tag[year], jet_type),
     )
 
-###
-# Run 2 jet energy corrections (text files). To be removed once the processors use get_jec_stack.
-###
-
-jec_name_map = {
-    'JetPt': 'pt',
-    'JetMass': 'mass',
-    'JetEta': 'eta',
-    'JetA': 'area',
-    'ptGenJet': 'pt_gen',
-    'ptRaw': 'pt_raw',
-    'massRaw': 'mass_raw',
-    'Rho': 'event_rho',
-    'METpt': 'pt',
-    'METphi': 'phi',
-    'JetPhi': 'phi',
-    'UnClusteredEnergyDeltaX': 'MetUnclustEnUpDeltaX',
-    'UnClusteredEnergyDeltaY': 'MetUnclustEnUpDeltaY',
-}
-
-def jet_factory_factory(files):
-    ext = extractor()
-    directory=f'{path}/jerc'
-    for filename in files:
-        ext.add_weight_sets([f"* * {directory+'/'+filename}"])
-    ext.finalize()
-    jec_stack = JECStack(ext.make_evaluator())
-    return CorrectedJetsFactory(jec_name_map, jec_stack)
-
-jet_factory = {
-    "2016preVFPmc": jet_factory_factory(
-        files=[
-            "Summer19UL16APV_V7_MC_L1FastJet_AK4PFchs.jec.txt",
-            "Summer19UL16APV_V7_MC_L2Relative_AK4PFchs.jec.txt",
-            "Summer19UL16APV_V7_MC_UncertaintySources_AK4PFchs.junc.txt",
-            "Summer19UL16APV_V7_MC_Uncertainty_AK4PFchs.junc.txt",
-            "Summer20UL16APV_JRV3_MC_PtResolution_AK4PFchs.jr.txt",
-            "Summer20UL16APV_JRV3_MC_SF_AK4PFchs.jersf.txt",
-        ]
-    ),
-    "2016preVFPmcNOJER": jet_factory_factory(
-        files=[
-            "Summer19UL16APV_V7_MC_L1FastJet_AK4PFchs.jec.txt",
-            "Summer19UL16APV_V7_MC_L2Relative_AK4PFchs.jec.txt",
-            "Summer19UL16APV_V7_MC_Uncertainty_AK4PFchs.junc.txt",
-        ]
-    ),
-    "2016postVFPmc": jet_factory_factory(
-        files=[
-            "Summer19UL16_V7_MC_L1FastJet_AK4PFchs.jec.txt",
-            "Summer19UL16_V7_MC_L2Relative_AK4PFchs.jec.txt",
-            "Summer19UL16_V7_MC_UncertaintySources_AK4PFchs.junc.txt",
-            "Summer19UL16_V7_MC_Uncertainty_AK4PFchs.junc.txt",
-            "Summer20UL16_JRV3_MC_PtResolution_AK4PFchs.jr.txt",
-            "Summer20UL16_JRV3_MC_SF_AK4PFchs.jersf.txt",
-        ]
-    ),
-    "2016postVFPmcNOJER": jet_factory_factory(
-        files=[
-            "Summer19UL16_V7_MC_L1FastJet_AK4PFchs.jec.txt",
-            "Summer19UL16_V7_MC_L2Relative_AK4PFchs.jec.txt",
-            "Summer19UL16_V7_MC_Uncertainty_AK4PFchs.junc.txt",
-        ]
-    ),
-    "2017mc": jet_factory_factory(
-        files=[
-            "Summer19UL17_V5_MC_L1FastJet_AK4PFchs.jec.txt",
-            "Summer19UL17_V5_MC_L2Relative_AK4PFchs.jec.txt",
-            "Summer19UL17_V5_MC_UncertaintySources_AK4PFchs.junc.txt",
-            "Summer19UL17_V5_MC_Uncertainty_AK4PFchs.junc.txt",
-            "Summer19UL17_JRV3_MC_PtResolution_AK4PFchs.jr.txt",
-            "Summer19UL17_JRV3_MC_SF_AK4PFchs.jersf.txt",
-        ]
-    ),
-    "2017mcNOJER": jet_factory_factory(
-        files=[
-            "Summer19UL17_V5_MC_L1FastJet_AK4PFchs.jec.txt",
-            "Summer19UL17_V5_MC_L2Relative_AK4PFchs.jec.txt",
-            "Summer19UL17_V5_MC_Uncertainty_AK4PFchs.junc.txt",
-        ]
-    ),
-    "2018mc": jet_factory_factory(
-        files=[
-            "Summer19UL18_V5_MC_L1FastJet_AK4PFchs.jec.txt",
-            "Summer19UL18_V5_MC_L2Relative_AK4PFchs.jec.txt",
-            "Summer19UL18_V5_MC_UncertaintySources_AK4PFchs.junc.txt",
-            "Summer19UL18_V5_MC_Uncertainty_AK4PFchs.junc.txt",
-            "Summer19UL18_JRV2_MC_PtResolution_AK4PFchs.jr.txt",
-            "Summer19UL18_JRV2_MC_SF_AK4PFchs.jersf.txt",
-        ]
-    ),
-    "2018mcNOJER": jet_factory_factory(
-        files=[
-            "Summer19UL18_V5_MC_L1FastJet_AK4PFchs.jec.txt",
-            "Summer19UL18_V5_MC_L2Relative_AK4PFchs.jec.txt",
-            "Summer19UL18_V5_MC_Uncertainty_AK4PFchs.junc.txt",
-        ]
-    ),
-}
-
-subjet_factory = {
-    "2016preVFPmc": jet_factory_factory(
-        files=[
-            "Summer19UL16APV_V7_MC_L1FastJet_AK4PFPuppi.jec.txt",
-            "Summer19UL16APV_V7_MC_L2Relative_AK4PFPuppi.jec.txt",
-            "Summer19UL16APV_V7_MC_UncertaintySources_AK4PFPuppi.junc.txt",
-            "Summer19UL16APV_V7_MC_Uncertainty_AK4PFPuppi.junc.txt",
-            "Summer20UL16APV_JRV3_MC_PtResolution_AK4PFPuppi.jr.txt",
-            "Summer20UL16APV_JRV3_MC_SF_AK4PFPuppi.jersf.txt",
-        ]
-    ),
-    "2016preVFPmcNOJER": jet_factory_factory(
-        files=[
-            "Summer19UL16APV_V7_MC_L1FastJet_AK4PFPuppi.jec.txt",
-            "Summer19UL16APV_V7_MC_L2Relative_AK4PFPuppi.jec.txt",
-            "Summer19UL16APV_V7_MC_Uncertainty_AK4PFPuppi.junc.txt",
-        ]
-    ),
-    "2016postVFPmc": jet_factory_factory(
-        files=[
-            "Summer19UL16_V7_MC_L1FastJet_AK4PFPuppi.jec.txt",
-            "Summer19UL16_V7_MC_L2Relative_AK4PFPuppi.jec.txt",
-            "Summer19UL16_V7_MC_UncertaintySources_AK4PFPuppi.junc.txt",
-            "Summer19UL16_V7_MC_Uncertainty_AK4PFPuppi.junc.txt",
-            "Summer20UL16_JRV3_MC_PtResolution_AK4PFPuppi.jr.txt",
-            "Summer20UL16_JRV3_MC_SF_AK4PFPuppi.jersf.txt",
-        ]
-    ),
-    "2016postVFPmcNOJER": jet_factory_factory(
-        files=[
-            "Summer19UL16_V7_MC_L1FastJet_AK4PFPuppi.jec.txt",
-            "Summer19UL16_V7_MC_L2Relative_AK4PFPuppi.jec.txt",
-            "Summer19UL16_V7_MC_Uncertainty_AK4PFPuppi.junc.txt",
-        ]
-    ),
-    "2017mc": jet_factory_factory(
-        files=[
-            "Summer19UL17_V5_MC_L1FastJet_AK4PFPuppi.jec.txt",
-            "Summer19UL17_V5_MC_L2Relative_AK4PFPuppi.jec.txt",
-            "Summer19UL17_V5_MC_UncertaintySources_AK4PFPuppi.junc.txt",
-            "Summer19UL17_V5_MC_Uncertainty_AK4PFPuppi.junc.txt",
-            "Summer19UL17_JRV3_MC_PtResolution_AK4PFPuppi.jr.txt",
-            "Summer19UL17_JRV3_MC_SF_AK4PFPuppi.jersf.txt",
-        ]
-    ),
-    "2017mcNOJER": jet_factory_factory(
-        files=[
-            "Summer19UL17_V5_MC_L1FastJet_AK4PFPuppi.jec.txt",
-            "Summer19UL17_V5_MC_L2Relative_AK4PFPuppi.jec.txt",
-            "Summer19UL17_V5_MC_Uncertainty_AK4PFPuppi.junc.txt",
-        ]
-    ),
-    "2018mc": jet_factory_factory(
-        files=[
-            "Summer19UL18_V5_MC_L1FastJet_AK4PFPuppi.jec.txt",
-            "Summer19UL18_V5_MC_L2Relative_AK4PFPuppi.jec.txt",
-            "Summer19UL18_V5_MC_UncertaintySources_AK4PFPuppi.junc.txt",
-            "Summer19UL18_V5_MC_Uncertainty_AK4PFPuppi.junc.txt",
-            "Summer19UL18_JRV2_MC_PtResolution_AK4PFPuppi.jr.txt",
-            "Summer19UL18_JRV2_MC_SF_AK4PFPuppi.jersf.txt",
-        ]
-    ),
-    "2018mcNOJER": jet_factory_factory(
-        files=[
-            "Summer19UL18_V5_MC_L1FastJet_AK4PFPuppi.jec.txt",
-            "Summer19UL18_V5_MC_L2Relative_AK4PFPuppi.jec.txt",
-            "Summer19UL18_V5_MC_Uncertainty_AK4PFPuppi.junc.txt",
-        ]
-    ),
-}
-
-fatjet_factory = {
-    "2016preVFPmc": jet_factory_factory(
-        files=[
-            "Summer19UL16APV_V7_MC_L1FastJet_AK8PFPuppi.jec.txt",
-            "Summer19UL16APV_V7_MC_L2Relative_AK8PFPuppi.jec.txt",
-            "Summer19UL16APV_V7_MC_UncertaintySources_AK8PFPuppi.junc.txt",
-            "Summer19UL16APV_V7_MC_Uncertainty_AK8PFPuppi.junc.txt",
-            "Summer20UL16APV_JRV3_MC_PtResolution_AK8PFPuppi.jr.txt",
-            "Summer20UL16APV_JRV3_MC_SF_AK8PFPuppi.jersf.txt",
-        ]
-    ),
-    "2016preVFPmcNOJER": jet_factory_factory(
-        files=[
-            "Summer19UL16APV_V7_MC_L1FastJet_AK8PFPuppi.jec.txt",
-            "Summer19UL16APV_V7_MC_L2Relative_AK8PFPuppi.jec.txt",
-            "Summer19UL16APV_V7_MC_Uncertainty_AK8PFPuppi.junc.txt",
-        ]
-    ),
-    "2016postVFPmc": jet_factory_factory(
-        files=[
-            "Summer19UL16_V7_MC_L1FastJet_AK8PFPuppi.jec.txt",
-            "Summer19UL16_V7_MC_L2Relative_AK8PFPuppi.jec.txt",
-            "Summer19UL16_V7_MC_UncertaintySources_AK8PFPuppi.junc.txt",
-            "Summer19UL16_V7_MC_Uncertainty_AK8PFPuppi.junc.txt",
-            "Summer20UL16_JRV3_MC_PtResolution_AK8PFPuppi.jr.txt",
-            "Summer20UL16_JRV3_MC_SF_AK8PFPuppi.jersf.txt",
-        ]
-    ),
-    "2016postVFPmcNOJER": jet_factory_factory(
-        files=[
-            "Summer19UL16_V7_MC_L1FastJet_AK8PFPuppi.jec.txt",
-            "Summer19UL16_V7_MC_L2Relative_AK8PFPuppi.jec.txt",
-            "Summer19UL16_V7_MC_Uncertainty_AK8PFPuppi.junc.txt",
-        ]
-    ),
-    "2017mc": jet_factory_factory(
-        files=[
-            "Summer19UL17_V5_MC_L1FastJet_AK8PFPuppi.jec.txt",
-            "Summer19UL17_V5_MC_L2Relative_AK8PFPuppi.jec.txt",
-            "Summer19UL17_V5_MC_UncertaintySources_AK8PFPuppi.junc.txt",
-            "Summer19UL17_V5_MC_Uncertainty_AK8PFPuppi.junc.txt",
-            "Summer19UL17_JRV3_MC_PtResolution_AK8PFPuppi.jr.txt",
-            "Summer19UL17_JRV3_MC_SF_AK8PFPuppi.jersf.txt",
-        ]
-    ),
-    "2017mcNOJER": jet_factory_factory(
-        files=[
-            "Summer19UL17_V5_MC_L1FastJet_AK8PFPuppi.jec.txt",
-            "Summer19UL17_V5_MC_L2Relative_AK8PFPuppi.jec.txt",
-            "Summer19UL17_V5_MC_Uncertainty_AK8PFPuppi.junc.txt",
-        ]
-    ),
-    "2018mc": jet_factory_factory(
-        files=[
-            "Summer19UL18_V5_MC_L1FastJet_AK8PFPuppi.jec.txt",
-            "Summer19UL18_V5_MC_L2Relative_AK8PFPuppi.jec.txt",
-            "Summer19UL18_V5_MC_UncertaintySources_AK8PFPuppi.junc.txt",
-            "Summer19UL18_V5_MC_Uncertainty_AK8PFPuppi.junc.txt",
-            "Summer19UL18_JRV2_MC_PtResolution_AK8PFPuppi.jr.txt",
-            "Summer19UL18_JRV2_MC_SF_AK8PFPuppi.jersf.txt",
-        ]
-    ),
-    "2018mcNOJER": jet_factory_factory(
-        files=[
-            "Summer19UL18_V5_MC_L1FastJet_AK8PFPuppi.jec.txt",
-            "Summer19UL18_V5_MC_L2Relative_AK8PFPuppi.jec.txt",
-            "Summer19UL18_V5_MC_Uncertainty_AK8PFPuppi.junc.txt",
-        ]
-    ),
-}
-met_factory = CorrectedMETFactory(jec_name_map)
-
 
 corrections = {}
 corrections = {
@@ -909,14 +642,9 @@ corrections = {
     'get_pu_weight':            get_pu_weight,
     'get_nlo_ewk_weight':       get_nlo_ewk_weight,
     'get_ttbar_weight':         get_ttbar_weight,
-    'get_msd_corr':             get_msd_corr,
     'get_btag_weight':          BTagCorrector,
     'get_jec_stack':            get_jec_stack,
     'get_mu_rochester_sf':      get_mu_rochester_sf,
-    'jet_factory':              jet_factory,
-    'subjet_factory':           subjet_factory,
-    'fatjet_factory':           fatjet_factory,
-    'met_factory':              met_factory
 }
 
 

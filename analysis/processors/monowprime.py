@@ -9,6 +9,7 @@ from coffea import processor
 import hist
 from coffea.analysis_tools import Weights, PackedSelection
 from coffea.lumi_tools import LumiMask
+from coffea.jetmet_tools import CorrectedJetsFactory, CorrectedMETFactory
 from coffea.util import load, save
 from optparse import OptionParser
 from coffea.nanoevents.methods import vector
@@ -57,7 +58,24 @@ class AnalysisProcessor(processor.ProcessorABC):
         self._lumi = 1000.*float(AnalysisProcessor.lumis[year])
         self._xsec = xsec
         self._systematics = True
-        self._skipJER = False
+
+        # Jet energy scale uncertainty sources. Each source adds two passes over the events.
+        # PLACEHOLDER: a single 'Total' source, to keep the first data/MC comparisons fast.
+        # JME asks for the reduced set of 11 sources per year by default, and for approval
+        # before a result uses 'Total' (https://cms-jme-jerc.docs.cern.ch/faq/).
+        self._jes_sources = ['Total']
+
+        # Per-event generator weights for theory variations: (label, NanoAOD branch, number
+        # of entries used), following the Run 3 mono-jet analysis. One template per entry is
+        # filled as '<label>_<index>', and combined into uncertainties when preparing the fit:
+        #   scale: mu_R up/down = 7/1, mu_F up/down = 5/3; envelope without 2 and 6
+        #   pdf:   Hessian set, members 1-100; 101 and 102 are the alpha_S variations
+        #   ps:    ISR up/down = 0/2, FSR up/down = 1/3
+        self._theory_weights = [
+            ('scale', 'LHEScaleWeight', 9),
+            ('pdf',   'LHEPdfWeight',   103),
+            ('ps',    'PSWeight',       4),
+        ]
 
         # Substrings matched against the dataset name (13.6 TeV naming, see data/process.py).
         # No signal sample is listed yet.
@@ -102,6 +120,9 @@ class AnalysisProcessor(processor.ProcessorABC):
 
         self.make_output = lambda: {
             'sumw': 0.,
+            # Sum of generator weights for each theory variation, to separate their effect on
+            # the normalisation from their effect on the acceptance when preparing the fit.
+            'sumw_theory': {},
             'template': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.StrCategory([], name='systematic', growth=True),
@@ -239,46 +260,105 @@ class AnalysisProcessor(processor.ProcessorABC):
 
     def process(self, events):
         isData = not hasattr(events, "genWeight")
+
+        ###
+        # Jet energy corrections, with coffea's CorrectedJetsFactory and the JME correctionlib files.
+        # Data and simulation: the energy scale stored in NanoAOD is undone and the recommended one
+        # is applied (run dependent in data). Simulation only: resolution smearing, and the varied
+        # collections for each energy scale source and for the resolution.
+        # AK4 jets and soft-drop subjets take the AK4 corrections, AK8 jets the AK8 ones.
+        ###
+
+        get_jec_stack = self._corrections['get_jec_stack']
+        rho = events.Rho.fixedGridRhoFastjetAll
+
+        def matched_gen_pt(jets, genjets, idx, cone):
+            # pT of the generator-level jet matched in NanoAOD, 0 without a match within half the
+            # jet radius. coffea then uses the scaling method for the resolution smearing if this is
+            # non-zero and within three times the resolution of the jet pT, and random smearing otherwise.
+            idx = ak.values_astype(idx, np.int64)
+            gen = genjets[ak.mask(idx, (idx >= 0) & (idx < ak.num(genjets, axis=1)))]
+            dphi = (jets.phi - gen.phi + np.pi) % (2*np.pi) - np.pi
+            dr = np.hypot(jets.eta - gen.eta, dphi)
+            return ak.values_astype(ak.fill_none(ak.where(dr < cone/2, gen.pt, 0.), 0.), np.float32)
+
+        def correct(jets, jet_type, genjets=None, idx=None, cone=0.4):
+            stack = get_jec_stack(self._year, jet_type, isData, self._jes_sources)
+            name_map = dict(stack.blank_name_map)
+            name_map.update({
+                'JetPt': 'pt',
+                'JetMass': 'mass',
+                'JetEta': 'eta',
+                'JetPhi': 'phi',
+                'JetA': 'area',
+                'ptRaw': 'pt_raw',
+                'massRaw': 'mass_raw',
+                'Rho': 'rho',
+            })
+            jets['pt_raw'] = (1 - jets.rawFactor)*jets.pt
+            jets['mass_raw'] = (1 - jets.rawFactor)*jets.mass
+            jets['rho'] = ak.broadcast_arrays(rho, jets.pt)[0]
+            if isData:
+                name_map['run'] = 'run'
+                jets['run'] = ak.broadcast_arrays(ak.values_astype(events.run, np.int64), jets.pt)[0]
+            else:
+                name_map['ptGenJet'] = 'pt_gen'
+                jets['pt_gen'] = matched_gen_pt(jets, genjets, idx, cone)
+            return CorrectedJetsFactory(name_map, stack).build(jets)
+
         if isData:
-            # Nominal JEC are already applied in data
-            return self.process_shift(events, None)
+            jets    = correct(events.Jet, 'AK4PFPuppi')
+            subjets = correct(events.SubJet, 'AK4PFPuppi')
+            fatjets = correct(events.FatJet, 'AK8PFPuppi')
+        else:
+            jets    = correct(events.Jet, 'AK4PFPuppi', events.GenJet, events.Jet.genJetIdx, 0.4)
+            subjets = correct(events.SubJet, 'AK4PFPuppi', events.SubGenJetAK8, events.SubJet.subGenJetAK8Idx, 0.4)
+            fatjets = correct(events.FatJet, 'AK8PFPuppi', events.GenJetAK8, events.FatJet.genJetAK8Idx, 0.8)
 
-        jet_factory              = self._corrections['jet_factory']
-        #fatjet_factory           = self._corrections['fatjet_factory']
-        subjet_factory           = self._corrections['subjet_factory']
-        met_factory              = self._corrections['met_factory']
+        ###
+        # Missing transverse momentum: the change of the AK4 jets with respect to NanoAOD (new energy
+        # scale, resolution smearing, and their variations) is propagated to PuppiMET, for the jets
+        # entering the Type-1 correction (pT > 15 GeV, electromagnetic fraction < 0.9).
+        # AK8 jets are not propagated (JME recommendation).
+        ###
 
-        import cachetools
-        jec_cache = cachetools.Cache(np.inf)
-    
-        nojer = "NOJER" if self._skipJER else ""
-        thekey = f"{self._year}mc{nojer}"
+        met = events.PuppiMET
+        met['MetUnclustEnUpDeltaX'] = met.ptUnclusteredUp*np.cos(met.phiUnclusteredUp) - met.pt*np.cos(met.phi)
+        met['MetUnclustEnUpDeltaY'] = met.ptUnclusteredUp*np.sin(met.phiUnclusteredUp) - met.pt*np.sin(met.phi)
+        met_name_map = {
+            'METpt': 'pt',
+            'METphi': 'phi',
+            'JetPt': 'pt',
+            'JetPhi': 'phi',
+            'ptRaw': 'pt_raw',
+            'UnClusteredEnergyDeltaX': 'MetUnclustEnUpDeltaX',
+            'UnClusteredEnergyDeltaY': 'MetUnclustEnUpDeltaY',
+        }
+        type1_jets = jets[(jets.pt > 15) & ((jets.neEmEF + jets.chEmEF) < 0.9)]
+        met = CorrectedMETFactory(met_name_map).build(met, type1_jets)
 
-        def add_jec_variables(jets, event_rho):
-            jets["pt_raw"] = (1 - jets.rawFactor)*jets.pt
-            jets["mass_raw"] = (1 - jets.rawFactor)*jets.mass
-            jets["pt_gen"] = ak.values_astype(ak.fill_none(jets.matched_gen.pt, 0), np.float32)
-            jets["event_rho"] = ak.broadcast_arrays(event_rho, jets.pt)[0]
-            return jets
-        
-        jets = jet_factory[thekey].build(add_jec_variables(events.Jet, events.fixedGridRhoFastjetAll), jec_cache)
-        #fatjets = fatjet_factory[thekey].build(add_jec_variables(events.FatJet, events.fixedGridRhoFastjetAll), jec_cache)
-        subjets = subjet_factory[thekey].build(add_jec_variables(events.SubJet, events.fixedGridRhoFastjetAll), jec_cache)
-        met = met_factory.build(events.PuppiMET, jets, {})
+        ###
+        # One pass over the events for the nominal collections and, in simulation, one for each
+        # variation. A variation is applied to all jet collections and to the missing momentum together.
+        ###
 
-        shifts = [({"Jet": jets, "SubJet": subjets, "PuppiMET": met}, None)]
-        if self._systematics:
+        shifts = [({"Jet": jets, "SubJet": subjets, "FatJet": fatjets, "PuppiMET": met}, None)]
+        if self._systematics and not isData:
+            for variation in [f'JES_{source}' for source in self._jes_sources] + ['JER']:
+                for direction, label in [('up', 'Up'), ('down', 'Down')]:
+                    shifts.append((
+                        {
+                            "Jet": jets[variation][direction],
+                            "SubJet": subjets[variation][direction],
+                            "FatJet": fatjets[variation][direction],
+                            "PuppiMET": met[variation][direction],
+                        },
+                        variation+label
+                    ))
             shifts.extend([
-                ({"Jet": jets.JES_jes.up, "SubJet": subjets.JES_jes.up, "PuppiMET": met.JES_jes.up}, "JESUp"),
-                ({"Jet": jets.JES_jes.down, "SubJet": subjets.JES_jes.down, "PuppiMET": met.JES_jes.down}, "JESDown"),
-                ({"Jet": jets, "SubJet": subjets, "PuppiMET": met.MET_UnclusteredEnergy.up}, "UESUp"),
-                ({"Jet": jets, "SubJet": subjets, "PuppiMET": met.MET_UnclusteredEnergy.down}, "UESDown"),
+                ({"Jet": jets, "SubJet": subjets, "FatJet": fatjets, "PuppiMET": met.MET_UnclusteredEnergy.up}, "UESUp"),
+                ({"Jet": jets, "SubJet": subjets, "FatJet": fatjets, "PuppiMET": met.MET_UnclusteredEnergy.down}, "UESDown"),
             ])
-            if not self._skipJER:
-                shifts.extend([
-                    ({"Jet": jets.JER.up, "SubJet": subjets.JER.up, "PuppiMET": met.JER.up}, "JERUp"),
-                    ({"Jet": jets.JER.down, "SubJet": subjets.JER.down, "PuppiMET": met.JER.down}, "JERDown"),
-                ])
         return processor.accumulate(self.process_shift(update(events, collections), name) for collections, name in shifts)
 
     def process_shift(self, events, shift_name):
@@ -316,7 +396,6 @@ class AnalysisProcessor(processor.ProcessorABC):
         get_met_xy_correction    = self._corrections['get_met_xy_correction']
         get_pu_weight            = self._corrections['get_pu_weight']    
         get_nlo_ewk_weight       = self._corrections['get_nlo_ewk_weight']    
-        get_msd_corr             = self._corrections['get_msd_corr']
         get_btag_weight      = self._corrections['get_btag_weight']
         
         isLooseElectron = self._ids['isLooseElectron'] 
@@ -330,6 +409,7 @@ class AnalysisProcessor(processor.ProcessorABC):
         passJetVetoMap  = self._common['passJetVetoMap']
         passPileupJetID = self._common['passPileupJetID']
         isGoodAK8       = self._ids['isGoodAK8']       
+        getSoftDropMass = self._common['getSoftDropMass']
         
         btagWPs = self._common['btagWPs']['upartak4'][self._year]
 
@@ -467,7 +547,8 @@ class AnalysisProcessor(processor.ProcessorABC):
         pho_nloose=ak.num(pho_loose, axis=1)
 
         fj = events.FatJet
-        fj['msd_corr'] = get_msd_corr(fj)
+        # Soft-drop mass from the corrected subjets (and from the varied ones in a variation pass)
+        fj['msd_corr'] = getSoftDropMass(fj, events.SubJet)
         fj['isclean'] = (
             ak.all(fj.metric_table(mu_loose) > 0.8, axis=2)
             & ak.all(fj.metric_table(e_loose) > 0.8, axis=2)
@@ -496,7 +577,7 @@ class AnalysisProcessor(processor.ProcessorABC):
         leading_fj = ak.firsts(fj_clean)
 
         j = events.Jet
-        # The pileup jet ID is to be evaluated on jets with the final energy corrections (placeholder: no 2024 working point yet).
+        # Jets carry the final energy corrections here (see process). Pileup jet ID: placeholder, no 2024 working point yet.
         j['isgood'] = isGoodAK4(j, self._year) & passPileupJetID(j, self._year)
         j['isclean'] = (
             ak.all(j.metric_table(mu_loose) > 0.4, axis=2)
@@ -549,6 +630,10 @@ class AnalysisProcessor(processor.ProcessorABC):
         ###
         #Calculating weights
         ###
+
+        # Filled in simulation only: weights that depend on the region, and theory variations
+        trig, ids, reco, theory = {}, {}, {}, {}
+
         if not isData:
             
             gen = events.GenPart
@@ -670,15 +755,29 @@ class AnalysisProcessor(processor.ProcessorABC):
             if nlo_ewk_name is not None:
                 weights.add(nlo_ewk_name, np.ones(len(events), dtype='float'), nlo_ewk_up/nlo_ewk, nlo_ewk_down/nlo_ewk)
             weights.add('pileup',pu)
-            weights.add('trig', trig[region])
-            weights.add('ids', ids[region])
-            weights.add('reco', reco[region])
-            #weights.add('isolation', isolation[region])
+            # The trigger, lepton ID and electron reconstruction weights depend on the region:
+            # they are applied when the histograms of each region are filled (see fill).
             weights.add('btagSF',btagSF)
             weights.add('btagSFbc_correlated',np.ones(len(events), dtype='float'), btagSFbc_correlatedUp/btagSF, btagSFbc_correlatedDown/btagSF)
             weights.add('btagSFbc_uncorrelated',np.ones(len(events), dtype='float'), btagSFbc_uncorrelatedUp/btagSF, btagSFbc_uncorrelatedDown/btagSF)
             weights.add('btagSFlight_correlated',np.ones(len(events), dtype='float'), btagSFlight_correlatedUp/btagSF, btagSFlight_correlatedDown/btagSF)
             weights.add('btagSFlight_uncorrelated',np.ones(len(events), dtype='float'), btagSFlight_uncorrelatedUp/btagSF, btagSFlight_uncorrelatedDown/btagSF)
+
+            ###
+            # Scale, PDF and parton-shower variations: per-event generator weights, relative to the
+            # nominal one. Each entry multiplies the nominal event weight and fills its own template.
+            # Samples without a branch are skipped; shorter arrays are completed with 1.
+            # Only in the pass with the nominal jet collections.
+            ###
+
+            if self._systematics and shift_name is None:
+                genw = ak.to_numpy(events.genWeight)
+                for label, branch, n in self._theory_weights:
+                    if branch not in events.fields: continue
+                    variations = ak.to_numpy(ak.fill_none(ak.pad_none(events[branch], n, clip=True), 1.))
+                    for i in range(n):
+                        theory[f'{label}_{i}'] = variations[:, i]
+                        output['sumw_theory'][f'{label}_{i}'] = float(np.sum(genw*variations[:, i]))
             
 
         
@@ -718,7 +817,7 @@ class AnalysisProcessor(processor.ProcessorABC):
         selection.add('noextrab', (j_nbtagM==0))
         selection.add('extrab', (j_nbtagM>0))
         selection.add('fatjet', (fj_nclean>0))
-        # Jet veto map: an event selection, to be evaluated on jets with the final energy corrections.
+        # Jet veto map: an event selection, evaluated on jets with the final energy corrections.
         selection.add('jetvetomap', passJetVetoMap(j, events.Muon, passJetID(j, 'AK4PUPPI_Tight', self._year), self._year))
         selection.add('met100',(met.pt>100))
         selection.add('msd40',(leading_fj.msd_corr>40))
@@ -749,8 +848,13 @@ class AnalysisProcessor(processor.ProcessorABC):
             sname = 'nominal' if systematic is None else systematic
             if systematic in weights.variations:
                 weight = weights.weight(modifier=systematic)[cut]
+            elif systematic in theory:
+                weight = weights.weight()[cut]*theory[systematic][cut]
             else:
                 weight = weights.weight()[cut]
+            if not isData:
+                # Region-dependent weights; events without the lepton of the region do not pass its selection
+                weight = weight*ak.to_numpy(ak.fill_none(trig[region]*ids[region]*reco[region], 1.))[cut]
             output['template'].fill(
                   region=region,
                   systematic=sname,
@@ -805,7 +909,7 @@ class AnalysisProcessor(processor.ProcessorABC):
                 )
 
         if shift_name is None:
-            systematics = [None] + list(weights.variations)
+            systematics = [None] + list(weights.variations) + list(theory)
         else:
             systematics = [shift_name]
             
@@ -839,7 +943,7 @@ class AnalysisProcessor(processor.ProcessorABC):
             scale = self._lumi*self._xsec[dataset]
 
         for key in output:
-            if key=='sumw': 
+            if key in ('sumw', 'sumw_theory'):
                 continue
             output[key] *= scale
                 

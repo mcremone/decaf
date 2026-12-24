@@ -25,8 +25,8 @@ parser.add_option('-y', '--year', help='year (2024)', dest='year')
 parser.add_option('-d', '--dataset', help='only the processes of data/process.py whose name contains one of these comma-separated strings', dest='dataset')
 parser.add_option('-m', '--metadata', help='name of the output: metadata/<name>.json.gz', dest='metadata')
 parser.add_option('-c', '--custom', action='store_true', dest='custom', help='custom samples, listed from the folders in this script instead of the dataset catalogue')
-parser.add_option('-k', '--skip', help='text file with files to leave out, one per line', dest='skip')
-parser.add_option('-r', '--remove', action='store_true', dest='remove', help='open every file and leave out the ones that cannot be opened; they are listed in data/removed_files.txt')
+parser.add_option('-k', '--skip', help='with --custom: text file with files to leave out, one per line', dest='skip')
+parser.add_option('-r', '--remove', action='store_true', dest='remove', help='with --custom: open every file and leave out the ones that cannot be opened; they are listed in data/removed_files.txt')
 # Optional: site where a copy of the datasets is requested with a Rucio rule, if they are not there
 # already (e.g. -t T2_US_Nebraska). Nothing is transferred unless this option is given.
 parser.add_option('-t', '--transfer', help='site where a copy of the datasets is requested (Rucio rule)', dest='transfer')
@@ -209,20 +209,7 @@ for dataset in xsections.keys():
                    # Files and number of events of each file
                    for _file in dbs('files', dataset=pd, detail=1):
                         if not _file['is_file_valid']: continue
-                        url = _file['logical_file_name']
-                        if options.skip and url.split('store')[-1] in skip:
-                             print(url,'found in',options.skip)
-                             continue
-                        if options.remove:
-                             try:
-                                 infile = uproot.open(redirect+url)
-                             except:
-                                 print("File",redirect+url,"is corrupted, removing.")
-                                 removed.append(url)
-                                 continue
-                             else:
-                                 del infile
-                        entries[key]['files'].append(redirect+url)
+                        entries[key]['files'].append(redirect+_file['logical_file_name'])
                         entries[key]['nevents'] += int(_file['event_count'])
      for key, entry in entries.items():
           print(key,'files:',len(entry['files']),'events:',entry['nevents'])

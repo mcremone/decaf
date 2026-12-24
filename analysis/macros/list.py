@@ -21,16 +21,18 @@ import json
 import gzip
 
 parser = OptionParser()
-parser.add_option('-y', '--year', help='year', dest='year')
-parser.add_option('-d', '--dataset', help='dataset', dest='dataset')
-parser.add_option('-m', '--metadata', help='metadata', dest='metadata')
-parser.add_option('-c', '--custom', action='store_true', dest='custom')
-parser.add_option('-k', '--skip', help='skip', dest='skip')
-parser.add_option('-r', '--remove', action='store_true', dest='remove')
+parser.add_option('-y', '--year', help='year (2024)', dest='year')
+parser.add_option('-d', '--dataset', help='only the processes of data/process.py whose name contains one of these comma-separated strings', dest='dataset')
+parser.add_option('-m', '--metadata', help='name of the output: metadata/<name>.json.gz', dest='metadata')
+parser.add_option('-c', '--custom', action='store_true', dest='custom', help='custom samples, listed from the folders in this script instead of the dataset catalogue')
+parser.add_option('-k', '--skip', help='text file with files to leave out, one per line', dest='skip')
+parser.add_option('-r', '--remove', action='store_true', dest='remove', help='open every file and leave out the ones that cannot be opened; they are listed in data/removed_files.txt')
 # Optional: site where a copy of the datasets is requested with a Rucio rule, if they are not there
 # already (e.g. -t T2_US_Nebraska). Nothing is transferred unless this option is given.
-parser.add_option('-t', '--transfer', help='transfer', dest='transfer')
+parser.add_option('-t', '--transfer', help='site where a copy of the datasets is requested (Rucio rule)', dest='transfer')
 (options, args) = parser.parse_args()
+if not options.year or not options.metadata:
+     parser.error('year (-y) and metadata (-m) are required, e.g. -y 2024 -m 2024')
 
 
 # Patterns of the processed dataset name, /<primary dataset>/<pattern>*/NANOAOD*
@@ -94,6 +96,9 @@ eos = "root://dcache-cms-xrootd.desy.de:1094/"
 custom = {}
 custom['2024'] = []
 
+if options.year not in campaigns:
+     sys.exit('Year '+options.year+' not available: '+', '.join(campaigns))
+
 def find(_list):
   if not _list:
     return []
@@ -119,10 +124,8 @@ for k,v in processes.items():
           xsections[k] = -1
 
 if options.skip:
-     try:
-          os.system('ls '+options.skip)
-     except:
-          sys.exit('File',options.skip,'does not exist')
+     if not os.path.isfile(options.skip):
+          sys.exit('File '+options.skip+' does not exist')
           
      skip = []
      corrupted = open(options.skip, 'r')
@@ -204,7 +207,20 @@ for dataset in xsections.keys():
                    # Files and number of events of each file
                    for _file in dbs('files', dataset=pd, detail=1):
                         if not _file['is_file_valid']: continue
-                        entries[key]['files'].append(redirect+_file['logical_file_name'])
+                        url = _file['logical_file_name']
+                        if options.skip and url.split('store')[-1] in skip:
+                             print(url,'found in',options.skip)
+                             continue
+                        if options.remove:
+                             try:
+                                 infile = uproot.open(redirect+url)
+                             except:
+                                 print("File",redirect+url,"is corrupted, removing.")
+                                 removed.append(url)
+                                 continue
+                             else:
+                                 del infile
+                        entries[key]['files'].append(redirect+url)
                         entries[key]['nevents'] += int(_file['event_count'])
      for key, entry in entries.items():
           print(key,'files:',len(entry['files']),'events:',entry['nevents'])
@@ -224,4 +240,4 @@ with gzip.open(json_output, "wt") as fout:
 if options.remove:
      lists = "data/removed_files.txt"
      with open(lists, "w") as fout:
-          fout.writelines(removed)
+          fout.writelines(url+'\n' for url in removed)

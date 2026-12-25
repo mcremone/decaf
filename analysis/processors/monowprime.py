@@ -616,9 +616,7 @@ class AnalysisProcessor(processor.ProcessorABC):
             & ak.all(fj.metric_table(tau_loose) > 0.8, axis=2)
             & ak.all(fj.metric_table(pho_loose) > 0.8, axis=2)
         )
-        # Boosted category. 400 GeV is the lower edge of the pT range in which JME defines the
-        # GloParT top-tagging working points (400 < pT < 600 GeV).
-        fj['isgood'] = isGoodAK8(fj) & (fj.pt > 400)
+        fj['isgood'] = isGoodAK8(fj)
         fj['T'] = ak.zip(
             {
                 "r": fj.pt,

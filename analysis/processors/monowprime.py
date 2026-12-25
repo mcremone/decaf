@@ -700,14 +700,18 @@ class AnalysisProcessor(processor.ProcessorABC):
             'tmcr'  : np.sqrt(2*leading_mu.pt*met.pt*(1-np.cos(met.delta_phi(leading_mu.T)))) 
         }
 
-        # m_T^b: transverse mass of the recoil and the b-tagged AK4 jet closest to it in azimuth.
-        # For semileptonic ttbar with a lost lepton, where the missing momentum and the b jet come from
-        # the same top quark, it is bounded by the top quark mass.
-        # Same b-tagged jets as the event selection (j_btagM); no value in events without one.
+        # m_T^b: transverse mass of the recoil and the leading extra b jet, the b-tagged AK4 jet that does
+        # not belong to the hadronic top quark candidate.
+        # In ttbar events with a leptonic top quark decay, the extra b jet and the missing momentum come from
+        # that top quark, and m_T^b is bounded by the top quark mass.
+        # Boosted category: the extra b jets are the b-tagged AK4 jets that do not overlap with the AK8 jet
+        # (j_btagM). Resolved category: the b-tagged jets not used to reconstruct the top quark; NOT IMPLEMENTED,
+        # the same jets as the boosted category are used for now.
+        # No value in events without an extra b jet.
         # In the control regions the recoil takes the place of the missing momentum, as in the signal region.
         def get_mTb(recoil):
-            closest = ak.argmin(abs(recoil.delta_phi(j_btagM.T)), axis=1, keepdims=True)
-            b = ak.firsts(j_btagM[closest])
+            leading = ak.argmax(j_btagM.pt, axis=1, keepdims=True)
+            b = ak.firsts(j_btagM[leading])
             return np.sqrt(2*b.pt*recoil.r*(1-np.cos(recoil.delta_phi(b.T))))
 
         mTb = {region: get_mTb(u[region]) for region in u}

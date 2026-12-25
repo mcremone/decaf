@@ -906,16 +906,6 @@ class AnalysisProcessor(processor.ProcessorABC):
             },
         ]
 
-        def category_cut(region, skip=()):
-            # regions[fj_ntoptaggable]: each event is tested against the definition of the region for its own
-            # number of top-taggable AK8 jets. Events with a number that has no definition do not pass.
-            n = ak.to_numpy(fj_ntoptaggable)
-            return np.select(
-                [n == k for k in range(len(regions))],
-                [selection.all(*[c for c in regions[k][region] if c not in skip]) for k in range(len(regions))],
-                default=False
-            )
-
         def normalize(val, cut):
             if cut is None:
                 ar = ak.to_numpy(ak.fill_none(val, np.nan))
@@ -925,7 +915,12 @@ class AnalysisProcessor(processor.ProcessorABC):
                 return ar
                 
         def fill(region, systematic):
-            cut = category_cut(region)
+            # regions[fj_ntoptaggable]: each event is tested against the definition of the region for its own
+            # number of top-taggable AK8 jets. Events with two or more do not pass.
+            n = normalize(fj_ntoptaggable, None)
+            cut = np.select([n == 0, n == 1],
+                            [selection.all(*regions[0][region]), selection.all(*regions[1][region])],
+                            default=False)
             sname = 'nominal' if systematic is None else systematic
             if systematic in weights.variations:
                 weight = weights.weight(modifier=systematic)[cut]
@@ -994,7 +989,8 @@ class AnalysisProcessor(processor.ProcessorABC):
             # Jets whose b-tag decision the analysis uses (j_iso), in events passing the selection of the
             # region without its b-tag requirements. Unweighted, for every working point of the tagger.
             # Boosted category only, until the resolved selection is implemented
-            cut = category_cut(region, skip=('noextrab', 'extrab')) & ak.to_numpy(fj_ntoptaggable==1)
+            n = normalize(fj_ntoptaggable, None)
+            cut = selection.all(*[c for c in regions[1][region] if c not in ('noextrab', 'extrab')]) & (n == 1)
             jets = j_iso[cut]
             for wp, threshold in btagWPs.items():
                 passbtag = (jets.btagUParTAK4B > threshold)

@@ -757,13 +757,15 @@ class AnalysisProcessor(processor.ProcessorABC):
             b = ak.firsts(bjets[leading])
             return ak.fill_none(np.sqrt(2*b.pt*recoil.r*(1-np.cos(recoil.delta_phi(b.T)))), -1.)
 
-        # One definition per category, indexed by the number of top-taggable AK8 jets, as the regions.
+        # One definition per category, chosen event by event with the number of top-taggable AK8 jets.
         # Resolved (0): the extra b jets are the b-tagged AK4 jets not used in the top quark candidate.
-        # Boosted (1): the b-tagged AK4 jets that do not overlap with the AK8 jet.
-        mTb = [
-            {region: get_mTb(u[region], j_extra_btagM) for region in u},
-            {region: get_mTb(u[region], j_iso_btagM) for region in u},
-        ]
+        # Boosted: the b-tagged AK4 jets that do not overlap with the AK8 jet.
+        # ak.zip turns each dictionary into one array with a field per region, so that mTb[region] works.
+        mTb = ak.where(
+            fj_ntoptaggable==0,
+            ak.zip({region: get_mTb(u[region], j_extra_btagM) for region in u}),
+            ak.zip({region: get_mTb(u[region], j_iso_btagM) for region in u})
+        )
 
         ###
         #Calculating weights
@@ -1028,7 +1030,7 @@ class AnalysisProcessor(processor.ProcessorABC):
                     'njets':                  j_nclean,
                     'nbtagM':                 j_nbtagM,
                     'nfjclean':               fj_nclean,
-                    'mTb':                    ak.where(fj_ntoptaggable==0, mTb[0][region], mTb[1][region]),
+                    'mTb':                    mTb[region],
                     'wmass':                  w_candidate.mass,
                     'topmass':                top_candidate.mass,
                 }
@@ -1094,8 +1096,8 @@ class AnalysisProcessor(processor.ProcessorABC):
             selection.add('mindphi_'+region, (ak.min(abs(u[region].delta_phi(j_clean.T)), axis=1, mask_identity=False) > 0.4))
             selection.add('minDphi_'+region, (ak.min(abs(u[region].delta_phi(fj_clean.T)), axis=1, mask_identity=False) > 0.8))
             selection.add('calo_'+region, ( (abs(calomet.pt - met.pt) / u[region].r) < 0.5))
-            # ttbar veto: m_T^b above the top quark mass endpoint, with the m_T^b of the category of the event
-            selection.add('ttveto_'+region, ak.where(fj_ntoptaggable==0, mTb[0][region], mTb[1][region]) >= 175)
+            # ttbar veto: m_T^b above the top quark mass endpoint
+            selection.add('ttveto_'+region, (mTb[region] >= 175))
             for category in regions:
                 category[region].insert(0, 'recoil_'+region)
                 category[region].insert(3, 'mindphi_'+region)

@@ -27,8 +27,8 @@ egm_year = {
     '2024': '2024Prompt',
 }
 
-def pog_file(pog, year, filename):
-    return f'/cvmfs/cms-griddata.cern.ch/cat/metadata/{pog}/{pog_campaign[year]}/latest/{filename}'
+def pog_file(pog, year, filename, version='latest'):
+    return f'/cvmfs/cms-griddata.cern.ch/cat/metadata/{pog}/{pog_campaign[year]}/{version}/{filename}'
 
 ###
 # Every input file is read here, once, when this script is executed. The functions below only use
@@ -648,23 +648,36 @@ def get_jec_stack(year, jet_type='AK4PFPuppi', isData=False, unc_sources=('Total
 
 ####
 # Top tagging scale factors
-# PLACEHOLDER: JME has not released scale factors for the mass-decorrelated GloParT
-# discriminant (globalParT3_TopvsQCD, working points in common.py) for 2024, so the function
-# returns 1 for every jet and for every variation.
-# The 2024 file
-# /cvmfs/cms-griddata.cern.ch/cat/metadata/JME/Run3-24CDEReprocessingFGHIPrompt-Summer24-NanoAODv15/add-W-Top-SF/toptagging.json.gz
-# only has scale factors for other taggers (tau32, ParticleNet with mass, globalParT3_withMassTopvsQCD),
-# as corrections with inputs (systematic: central/up/down, working_point, pt) and 300 < pT < 1200 GeV.
-# When the scale factors are released: read the file here, above the function, as for the
-# other corrections, and evaluate it in the function with the same arguments.
+# SKELETON, not used in the processor: JME has not released scale factors for the
+# mass-decorrelated GloParT discriminant used by this analysis (globalParT3_TopvsQCD, working
+# points in common.py) for 2024. Until then the function reads the ones of the version of the
+# discriminant that uses the jet mass, FatJet_globalParT3_withMassTopvsQCD:
+# toptagging.json.gz (in the folder add-W-Top-SF, not in latest), correction globalParT3_withMassTopvsQCD_sf.
+#   working points: L (cut 0.692, 1% QCD mistag rate), M (0.871, 0.5%), T (0.985, 0.1%).
+#                   They are NOT the working points stored in common.py.
+#   preliminary; tag-and-probe in single-muon ttbar events, fit to the soft-drop mass (50 < mSD < 220 GeV)
+#   binned in jet pT from 300 to 1200 GeV; the file gives an error outside this range,
+#   so the pT is clipped to it: jets above 1200 GeV get the scale factor of the last bin.
+#   variations: up/down, total uncertainty.
 ####
+
+top_tag_evaluator = {
+    '2024': correctionlib.CorrectionSet.from_file(pog_file('JME', '2024', 'toptagging.json.gz', version='add-W-Top-SF')),
+}
 
 def get_top_tag_sf(year, wp, pt, variation='central'):
     """
     wp: loose, medium or tight; pt: AK8 jet pT; variation: central, up or down.
     Returns one scale factor per jet.
     """
-    return ak.ones_like(pt)
+    evaluator = top_tag_evaluator[year]['globalParT3_withMassTopvsQCD_sf']
+
+    flatpt, counts = flat(pt)
+    flatpt = np.clip(flatpt, 300., 1199.999)
+
+    sf = evaluator.evaluate(variation, {'loose': 'L', 'medium': 'M', 'tight': 'T'}[wp], flatpt)
+
+    return ak.unflatten(sf, counts=counts)
 
 
 corrections = {}

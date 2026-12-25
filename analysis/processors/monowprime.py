@@ -167,7 +167,6 @@ class AnalysisProcessor(processor.ProcessorABC):
                 hist.axis.StrCategory([], name='systematic', growth=True),
                 hist.axis.Variable([250,310,370,470,590,840,1020,1250,3000], name='recoil', label=r'$U$ [GeV]'),
                 hist.axis.Variable([40,50,60,70,80,90,100,110,120,130,150,160,180,200,220,240,300], name='fjmass', label=r'AK8 Jet $m_{sd}$'),
-                hist.axis.Variable([0, self._TvsQCDwp[self._year], 1], name='TvsQCD', label='TvsQCD', flow=False),
                 storage=hist.storage.Weight(),
             ),
             'TvsQCD': hist.Hist(
@@ -178,121 +177,101 @@ class AnalysisProcessor(processor.ProcessorABC):
             'mindphirecoil': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.Regular(30,0,3.5, name='mindphirecoil', label='Min dPhi(Recoil,AK4s)'),
-                hist.axis.Variable([0, self._TvsQCDwp[self._year], 1], name='TvsQCD', label='TvsQCD', flow=False),
                 storage=hist.storage.Weight(),
             ),
             'minDphirecoil': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.Regular(30,0,3.5, name='minDphirecoil', label='Min dPhi(Recoil,AK8s)'),
-                hist.axis.Variable([0, self._TvsQCDwp[self._year], 1], name='TvsQCD', label='TvsQCD', flow=False),
                 storage=hist.storage.Weight(),
             ),
             'CaloMinusPfOverRecoil': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.Regular(35,0,1, name='CaloMinusPfOverRecoil', label='Calo - Pf / Recoil'),
-                hist.axis.Variable([0, self._TvsQCDwp[self._year], 1], name='TvsQCD', label='TvsQCD', flow=False),
                 storage=hist.storage.Weight(),
             ),
             'met': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.Regular(30,0,600, name='met', label='MET'),
-                hist.axis.Variable([0, self._TvsQCDwp[self._year], 1], name='TvsQCD', label='TvsQCD', flow=False),
                 storage=hist.storage.Weight(),
             ),
             'metphi': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.Regular(35,-3.5,3.5, name='metphi', label='MET phi'),
-                hist.axis.Variable([0, self._TvsQCDwp[self._year], 1], name='TvsQCD', label='TvsQCD', flow=False),
                 storage=hist.storage.Weight(),
             ),
             'mindphimet': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.Regular(30,0,3.5, name='mindphimet', label='Min dPhi(MET,AK4s)'),
-                hist.axis.Variable([0, self._TvsQCDwp[self._year], 1], name='TvsQCD', label='TvsQCD', flow=False),
                 storage=hist.storage.Weight(),
             ),
             'minDphimet': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.Regular(30,0,3.5, name='minDphimet', label='Min dPhi(MET,AK8s)'),
-                hist.axis.Variable([0, self._TvsQCDwp[self._year], 1], name='TvsQCD', label='TvsQCD', flow=False),
                 storage=hist.storage.Weight(),
             ),
             'j1pt': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.Regular(40,30,1250., name='j1pt', label='AK4 Leading Jet Pt'),
-                hist.axis.Variable([0, self._TvsQCDwp[self._year], 1], name='TvsQCD', label='TvsQCD', flow=False),
                 storage=hist.storage.Weight(),
             ),
             'j1eta': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.Regular(35,-3.5,3.5, name='j1eta', label='AK4 Leading Jet Eta'),
-                hist.axis.Variable([0, self._TvsQCDwp[self._year], 1], name='TvsQCD', label='TvsQCD', flow=False),
                 storage=hist.storage.Weight(),
             ),
             'j1phi': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.Regular(35,-3.5,3.5, name='j1phi', label='AK4 Leading Jet Phi'),
-                hist.axis.Variable([0, self._TvsQCDwp[self._year], 1], name='TvsQCD', label='TvsQCD', flow=False),
                 storage=hist.storage.Weight(),
             ),
             'fj1pt': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.Regular(30,160.,1250., name='fj1pt', label='AK8 Leading SoftDrop Jet Pt'),
-                hist.axis.Variable([0, self._TvsQCDwp[self._year], 1], name='TvsQCD', label='TvsQCD', flow=False),
                 storage=hist.storage.Weight(),
             ),
             'fj1eta': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.Regular(35,-3.5,3.5, name='fj1eta', label='AK8 Leading SoftDrop Jet Eta'),
-                hist.axis.Variable([0, self._TvsQCDwp[self._year], 1], name='TvsQCD', label='TvsQCD', flow=False),
                 storage=hist.storage.Weight(),
             ),
             'fj1phi': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.Regular(35,-3.5,3.5, name='fj1phi', label='AK8 Leading SoftDrop Jet Phi'),
-                hist.axis.Variable([0, self._TvsQCDwp[self._year], 1], name='TvsQCD', label='TvsQCD', flow=False),
                 storage=hist.storage.Weight(),
             ),
             'njets': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.IntCategory([0, 1, 2, 3, 4, 5, 6], name='njets', label='AK4 Number of Jets'),
-                hist.axis.Variable([0, self._TvsQCDwp[self._year], 1], name='TvsQCD', label='TvsQCD', flow=False),
                 storage=hist.storage.Weight(),
             ),
             'nbtagM': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.IntCategory([0, 1, 2, 3, 4, 5, 6], name='nbtagM', label='AK4 Number of UParT Medium b-tagged Jets'),
-                hist.axis.Variable([0, self._TvsQCDwp[self._year], 1], name='TvsQCD', label='TvsQCD', flow=False),
                 storage=hist.storage.Weight(),
             ),
             'nfjclean': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.IntCategory([0, 1, 2, 3, 4], name='nfjclean', label='AK8 Number of Cleaned Jets'),
-                hist.axis.Variable([0, self._TvsQCDwp[self._year], 1], name='TvsQCD', label='TvsQCD', flow=False),
                 storage=hist.storage.Weight(),
             ),
             'mT': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.Regular(20,0,600, name='mT', label='Transverse Mass'),
-                hist.axis.Variable([0, self._TvsQCDwp[self._year], 1], name='TvsQCD', label='TvsQCD', flow=False),
                 storage=hist.storage.Weight(),
             ),
             'l1pt': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.Regular(40,30,1250, name='l1pt', label='Leading Lepton Pt'),
-                hist.axis.Variable([0, self._TvsQCDwp[self._year], 1], name='TvsQCD', label='TvsQCD', flow=False),
                 storage=hist.storage.Weight(),
             ),
             'l1eta': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.Regular(48,-2.4,2.4, name='l1eta', label='Leading Lepton Eta'),
-                hist.axis.Variable([0, self._TvsQCDwp[self._year], 1], name='TvsQCD', label='TvsQCD', flow=False),
                 storage=hist.storage.Weight(),
             ),
             'l1phi': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.Regular(64,-3.2,3.2, name='l1phi', label='Leading Lepton Phi'),
-                hist.axis.Variable([0, self._TvsQCDwp[self._year], 1], name='TvsQCD', label='TvsQCD', flow=False),
                 storage=hist.storage.Weight(),
             ),
     }
@@ -501,26 +480,27 @@ class AnalysisProcessor(processor.ProcessorABC):
 
         # Muons carry the momentum scale and resolution corrections here (see process)
         mu = events.Muon
+        # The MUO scale factors are binned in the signed eta, and differ between the two sides of the detector
         mu['isloose'] = isLooseMuon(mu)
         mu['id_sf'] = ak.where(
             mu.isloose, 
-            get_mu_loose_id_sf(self._year, abs(mu.eta), mu.pt), 
+            get_mu_loose_id_sf(self._year, mu.eta, mu.pt), 
             ak.ones_like(mu.pt)
         )
         mu['iso_sf'] = ak.where(
             mu.isloose, 
-            get_mu_loose_iso_sf(self._year, abs(mu.eta), mu.pt), 
+            get_mu_loose_iso_sf(self._year, mu.eta, mu.pt), 
             ak.ones_like(mu.pt)
         )
         mu['istight'] = isTightMuon(mu)
         mu['id_sf'] = ak.where(
             mu.istight, 
-            get_mu_tight_id_sf(self._year, abs(mu.eta), mu.pt), 
+            get_mu_tight_id_sf(self._year, mu.eta, mu.pt), 
             mu.id_sf
         )
         mu['iso_sf'] = ak.where(
             mu.istight, 
-            get_mu_tight_iso_sf(self._year, abs(mu.eta), mu.pt), 
+            get_mu_tight_iso_sf(self._year, mu.eta, mu.pt), 
             mu.iso_sf
         )
         mu['T'] = ak.zip(
@@ -771,13 +751,11 @@ class AnalysisProcessor(processor.ProcessorABC):
             # Isolation weights for muons
             ###
 
-            '''
             isolation = {
                 'sr': np.ones(len(events), dtype='float'),
                 'tmcr': leading_mu.iso_sf,
                 'tecr': np.ones(len(events), dtype='float'),
             }
-            '''
 
             ###
             # AK4 b-tagging weights
@@ -913,13 +891,12 @@ class AnalysisProcessor(processor.ProcessorABC):
                 weight = weights.weight()[cut]
             if not isData:
                 # Region-dependent weights; events without the lepton of the region do not pass its selection
-                weight = weight*ak.to_numpy(ak.fill_none(trig[region]*ids[region]*reco[region], 1.))[cut]
+                weight = weight*ak.to_numpy(ak.fill_none(trig[region]*ids[region]*reco[region]*isolation[region], 1.))[cut]
             output['template'].fill(
                   region=region,
                   systematic=sname,
                   recoil=normalize(u[region].r, cut),
                   fjmass=normalize(leading_fj.msd_corr, cut),
-                  TvsQCD=normalize(leading_fj.TvsQCD, cut),
                   weight=weight
             )
             if systematic is None:
@@ -957,7 +934,6 @@ class AnalysisProcessor(processor.ProcessorABC):
                     normalized_variable = {variable: normalize(variables[variable],cut)}
                     output[variable].fill(
                         region=region,
-                        TvsQCD=normalize(leading_fj.TvsQCD,cut),
                         **normalized_variable,
                         weight=weight,
                     )

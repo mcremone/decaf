@@ -986,7 +986,10 @@ class AnalysisProcessor(processor.ProcessorABC):
         selection.add('extrab', (j_iso_nbtagM==1))
         selection.add('fatjet', (fj_nclean>0))
         selection.add('toptagged', (fj_ntoptagged==1))
-        # Resolved category: mass windows of the W boson and top quark candidates
+        # Resolved category: at least four clean AK4 jets, of which exactly two are b-tagged,
+        # and the mass windows of the W boson and top quark candidates
+        selection.add('fourjets', (j_nclean>=4))
+        selection.add('twobjets', (j_nbtagM==2))
         selection.add('wmass', (wmass > 60) & (wmass < 110))
         selection.add('topmass', (topmass > 90) & (topmass < 250))
         # Jet veto map: an event selection, evaluated on jets with the final energy corrections.
@@ -998,10 +1001,10 @@ class AnalysisProcessor(processor.ProcessorABC):
         # Events with two or more top-taggable AK8 jets are in neither.
         regions = [
             {
-                # Resolved: INCOMPLETE. 'extrab' is still the requirement of the boosted category.
-                'sr': ['topmass','wmass','iszeroL','extrab','met_filters','jetvetomap','met_triggers'],
-                'tmcr': ['topmass','wmass','isoneM','extrab','met_filters','jetvetomap','met_triggers'],
-                'tecr': ['topmass','wmass','isoneE','extrab','met_filters','jetvetomap','singleelectron_triggers','met100'],
+                # Resolved
+                'sr': ['topmass','wmass','fourjets','twobjets','iszeroL','met_filters','jetvetomap','met_triggers'],
+                'tmcr': ['topmass','wmass','fourjets','twobjets','isoneM','met_filters','jetvetomap','met_triggers'],
+                'tecr': ['topmass','wmass','fourjets','twobjets','isoneE','met_filters','jetvetomap','singleelectron_triggers','met100'],
             },
             {
                 # Boosted

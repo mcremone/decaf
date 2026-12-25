@@ -281,6 +281,12 @@ class AnalysisProcessor(processor.ProcessorABC):
                 hist.axis.Integer(0, 2, name='ntoptaggable', label='Top-taggable AK8 jets', underflow=False),
                 storage=hist.storage.Weight(),
             ),
+            'mTb': hist.Hist(
+                hist.axis.StrCategory([], name='region', growth=True),
+                hist.axis.Regular(30,0,600, name='mTb', label=r'$m_{T}^{b}$ [GeV]'),
+                hist.axis.Integer(0, 2, name='ntoptaggable', label='Top-taggable AK8 jets', underflow=False),
+                storage=hist.storage.Weight(),
+            ),
             'l1pt': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.Regular(40,30,1250, name='l1pt', label='Leading Lepton Pt'),
@@ -694,6 +700,18 @@ class AnalysisProcessor(processor.ProcessorABC):
             'tmcr'  : np.sqrt(2*leading_mu.pt*met.pt*(1-np.cos(met.delta_phi(leading_mu.T)))) 
         }
 
+        # m_T^b: transverse mass of the recoil and the b-tagged AK4 jet closest to it in azimuth.
+        # For semileptonic ttbar with a lost lepton, where the missing momentum and the b jet come from
+        # the same top quark, it is bounded by the top quark mass.
+        # Same b-tagged jets as the event selection (j_btagM); no value in events without one.
+        # In the control regions the recoil takes the place of the missing momentum, as in the signal region.
+        def get_mTb(recoil):
+            closest = ak.argmin(abs(recoil.delta_phi(j_btagM.T)), axis=1, keepdims=True)
+            b = ak.firsts(j_btagM[closest])
+            return np.sqrt(2*b.pt*recoil.r*(1-np.cos(recoil.delta_phi(b.T))))
+
+        mTb = {region: get_mTb(u[region]) for region in u}
+
         ###
         #Calculating weights
         ###
@@ -957,6 +975,7 @@ class AnalysisProcessor(processor.ProcessorABC):
                     'njets':                  j_nclean,
                     'nbtagM':                 j_nbtagM,
                     'nfjclean':               fj_nclean,
+                    'mTb':                    mTb[region],
                 }
                 if region in mT:
                     variables['mT']           = mT[region]

@@ -114,11 +114,6 @@ class AnalysisProcessor(processor.ProcessorABC):
             'qcdcr': mc + ('JetMET',),
         }
         
-        self._TvsQCDwp = {
-            # PLACEHOLDER: no GloParT top-tagging working point is released for 2024 yet.
-            '2024': 0.5
-        }
-
         # Trigger paths follow the Run 3 mono-jet analysis (NPS-25-008, AN-2023/206,
         # Table "HLT paths and the associated L1 seeds", 2022-2023 data).
         # All paths are present in 2024 NanoAODv15 (checked in Run2024F).
@@ -142,6 +137,10 @@ class AnalysisProcessor(processor.ProcessorABC):
         self._corrections = corrections
         self._ids = ids
         self._common = common
+        # Top tagging: loose working point (5% QCD mistag rate) of the mass-decorrelated GloParT discriminant
+        self._TvsQCDwp = {
+            year: wps['loose'] for year, wps in self._common['toptagWPs']['glopart3'].items()
+        }
 
         # b-tagging scale factors and efficiency maps of all the datasets. Created here, so that the file
         # with the maps is read once, when the processor is created, and its content is pickled with the
@@ -617,8 +616,7 @@ class AnalysisProcessor(processor.ProcessorABC):
             & ak.all(fj.metric_table(tau_loose) > 0.8, axis=2)
             & ak.all(fj.metric_table(pho_loose) > 0.8, axis=2)
         )
-        # Boosted category: the top quark decay products merge into one AK8 jet above about 450 GeV
-        fj['isgood'] = isGoodAK8(fj) & (fj.pt > 450)
+        fj['isgood'] = isGoodAK8(fj)
         fj['T'] = ak.zip(
             {
                 "r": fj.pt,
@@ -896,19 +894,20 @@ class AnalysisProcessor(processor.ProcessorABC):
         # Jet veto map: an event selection, evaluated on jets with the final energy corrections.
         selection.add('jetvetomap', passJetVetoMap(j, events.Muon, passJetID(j, 'AK4PUPPI_Tight', self._year), self._year))
         selection.add('met100',(met.pt>100))
-        selection.add('msd40',(leading_fj.msd_corr>40))
+        # Top mass window: the one in which JME defines the GloParT top-tagging working points
+        selection.add('topmass',((leading_fj.msd_corr>90)&(leading_fj.msd_corr<250)))
         selection.add('recoil_qcdcr', (u['qcdcr'].r>250))
         selection.add('mindphi_qcdcr', (ak.min(abs(u['qcdcr'].delta_phi(j_clean.T)), axis=1, mask_identity=False) < 0.1))
         selection.add('minDphi_qcdcr', (ak.min(abs(u['qcdcr'].delta_phi(fj_clean.T)), axis=1, mask_identity=False) > 1.5))
         selection.add('calo_qcdcr', ((abs(calomet.pt - met.pt) / u['qcdcr'].r)<0.5))
 
         regions = {
-            'sr': ['msd40','fatjet','iszeroL','noextrab','met_filters','jetvetomap','met_triggers'],
-            'wmcr': ['msd40','isoneM','fatjet','noextrab','met_filters','jetvetomap','met_triggers'],
-            'tmcr': ['msd40','isoneM','fatjet','extrab','met_filters','jetvetomap','met_triggers'],
-            'wecr': ['msd40','isoneE','fatjet','noextrab','met_filters','jetvetomap','singleelectron_triggers','met100'],
-            'tecr': ['msd40','isoneE','fatjet','extrab','met_filters','jetvetomap','singleelectron_triggers','met100'],
-            'qcdcr': ['recoil_qcdcr','mindphi_qcdcr','minDphi_qcdcr','calo_qcdcr','msd40','fatjet','iszeroL','noextrab','met_filters','jetvetomap','met_triggers'],
+            'sr': ['topmass','fatjet','iszeroL','noextrab','met_filters','jetvetomap','met_triggers'],
+            'wmcr': ['topmass','isoneM','fatjet','noextrab','met_filters','jetvetomap','met_triggers'],
+            'tmcr': ['topmass','isoneM','fatjet','extrab','met_filters','jetvetomap','met_triggers'],
+            'wecr': ['topmass','isoneE','fatjet','noextrab','met_filters','jetvetomap','singleelectron_triggers','met100'],
+            'tecr': ['topmass','isoneE','fatjet','extrab','met_filters','jetvetomap','singleelectron_triggers','met100'],
+            'qcdcr': ['recoil_qcdcr','mindphi_qcdcr','minDphi_qcdcr','calo_qcdcr','topmass','fatjet','iszeroL','noextrab','met_filters','jetvetomap','met_triggers'],
         }
 
         def normalize(val, cut):

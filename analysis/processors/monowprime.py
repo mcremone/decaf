@@ -737,6 +737,10 @@ class AnalysisProcessor(processor.ProcessorABC):
         top_candidate = w_candidate + b_top
         j_extra_btagM = j_btagM_ranked[:, 1:]
 
+        # Masses of the two candidates; -1 in events without the candidate
+        wmass = ak.fill_none(w_candidate.mass, -1.)
+        topmass = ak.fill_none(top_candidate.mass, -1.)
+
         ###
         # W' boson candidate: the top quark candidate and the leading extra b jet.
         # Resolved (0 top-taggable AK8 jets): the top quark candidate built from AK4 jets and the leading
@@ -982,6 +986,9 @@ class AnalysisProcessor(processor.ProcessorABC):
         selection.add('extrab', (j_iso_nbtagM==1))
         selection.add('fatjet', (fj_nclean>0))
         selection.add('toptagged', (fj_ntoptagged==1))
+        # Resolved category: mass windows of the W boson and top quark candidates
+        selection.add('wmass', (wmass > 60) & (wmass < 110))
+        selection.add('topmass', (topmass > 90) & (topmass < 250))
         # Jet veto map: an event selection, evaluated on jets with the final energy corrections.
         selection.add('jetvetomap', passJetVetoMap(j, events.Muon, passJetID(j, 'AK4PUPPI_Tight', self._year), self._year))
         selection.add('met100',(met.pt>100))
@@ -991,10 +998,10 @@ class AnalysisProcessor(processor.ProcessorABC):
         # Events with two or more top-taggable AK8 jets are in neither.
         regions = [
             {
-                # Resolved: PLACEHOLDER, only the requirements common to the two categories.
-                'sr': ['iszeroL','extrab','met_filters','jetvetomap','met_triggers'],
-                'tmcr': ['isoneM','extrab','met_filters','jetvetomap','met_triggers'],
-                'tecr': ['isoneE','extrab','met_filters','jetvetomap','singleelectron_triggers','met100'],
+                # Resolved: INCOMPLETE. 'extrab' is still the requirement of the boosted category.
+                'sr': ['topmass','wmass','iszeroL','extrab','met_filters','jetvetomap','met_triggers'],
+                'tmcr': ['topmass','wmass','isoneM','extrab','met_filters','jetvetomap','met_triggers'],
+                'tecr': ['topmass','wmass','isoneE','extrab','met_filters','jetvetomap','singleelectron_triggers','met100'],
             },
             {
                 # Boosted
@@ -1057,8 +1064,8 @@ class AnalysisProcessor(processor.ProcessorABC):
                     'nfjclean':               fj_nclean,
                     'mTb':                    mTb[region],
                     'mWprime':                mWprime,
-                    'wmass':                  w_candidate.mass,
-                    'topmass':                top_candidate.mass,
+                    'wmass':                  wmass,
+                    'topmass':                topmass,
                 }
                 if region in mT:
                     variables['mT']           = mT[region]

@@ -157,6 +157,9 @@ class AnalysisProcessor(processor.ProcessorABC):
             ),
         }
 
+        # Categories: the axis 'ntoptaggable' of the histograms is the number of top-taggable AK8 jets.
+        # 0: resolved, 1: boosted, as the index of the region definitions (regions[0], regions[1]).
+        # Events with two or more are in neither category and are not filled.
         self.make_output = lambda: {
             'sumw': 0.,
             # Sum of generator weights for each theory variation, to separate their effect on
@@ -167,132 +170,133 @@ class AnalysisProcessor(processor.ProcessorABC):
                 hist.axis.StrCategory([], name='systematic', growth=True),
                 hist.axis.Variable([250,310,370,470,590,840,1020,1250,3000], name='recoil', label=r'$U$ [GeV]'),
                 hist.axis.Variable([40,50,60,70,80,90,100,110,120,130,150,160,180,200,220,240,300], name='fjmass', label=r'AK8 Jet $m_{sd}$'),
-                hist.axis.Variable([0, self._TvsQCDwp[self._year], 1], name='TvsQCD', label='TvsQCD', flow=False),
+                hist.axis.Integer(0, 2, name='ntoptaggable', label='Top-taggable AK8 jets', underflow=False),
                 storage=hist.storage.Weight(),
             ),
             'TvsQCD': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.Regular(15,0,1, name='TvsQCD', label='TvsQCD'),
+                hist.axis.Integer(0, 2, name='ntoptaggable', label='Top-taggable AK8 jets', underflow=False),
                 storage=hist.storage.Weight(),
             ),
             'mindphirecoil': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.Regular(30,0,3.5, name='mindphirecoil', label='Min dPhi(Recoil,AK4s)'),
-                hist.axis.Variable([0, self._TvsQCDwp[self._year], 1], name='TvsQCD', label='TvsQCD', flow=False),
+                hist.axis.Integer(0, 2, name='ntoptaggable', label='Top-taggable AK8 jets', underflow=False),
                 storage=hist.storage.Weight(),
             ),
             'minDphirecoil': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.Regular(30,0,3.5, name='minDphirecoil', label='Min dPhi(Recoil,AK8s)'),
-                hist.axis.Variable([0, self._TvsQCDwp[self._year], 1], name='TvsQCD', label='TvsQCD', flow=False),
+                hist.axis.Integer(0, 2, name='ntoptaggable', label='Top-taggable AK8 jets', underflow=False),
                 storage=hist.storage.Weight(),
             ),
             'CaloMinusPfOverRecoil': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.Regular(35,0,1, name='CaloMinusPfOverRecoil', label='Calo - Pf / Recoil'),
-                hist.axis.Variable([0, self._TvsQCDwp[self._year], 1], name='TvsQCD', label='TvsQCD', flow=False),
+                hist.axis.Integer(0, 2, name='ntoptaggable', label='Top-taggable AK8 jets', underflow=False),
                 storage=hist.storage.Weight(),
             ),
             'met': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.Regular(30,0,600, name='met', label='MET'),
-                hist.axis.Variable([0, self._TvsQCDwp[self._year], 1], name='TvsQCD', label='TvsQCD', flow=False),
+                hist.axis.Integer(0, 2, name='ntoptaggable', label='Top-taggable AK8 jets', underflow=False),
                 storage=hist.storage.Weight(),
             ),
             'metphi': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.Regular(35,-3.5,3.5, name='metphi', label='MET phi'),
-                hist.axis.Variable([0, self._TvsQCDwp[self._year], 1], name='TvsQCD', label='TvsQCD', flow=False),
+                hist.axis.Integer(0, 2, name='ntoptaggable', label='Top-taggable AK8 jets', underflow=False),
                 storage=hist.storage.Weight(),
             ),
             'mindphimet': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.Regular(30,0,3.5, name='mindphimet', label='Min dPhi(MET,AK4s)'),
-                hist.axis.Variable([0, self._TvsQCDwp[self._year], 1], name='TvsQCD', label='TvsQCD', flow=False),
+                hist.axis.Integer(0, 2, name='ntoptaggable', label='Top-taggable AK8 jets', underflow=False),
                 storage=hist.storage.Weight(),
             ),
             'minDphimet': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.Regular(30,0,3.5, name='minDphimet', label='Min dPhi(MET,AK8s)'),
-                hist.axis.Variable([0, self._TvsQCDwp[self._year], 1], name='TvsQCD', label='TvsQCD', flow=False),
+                hist.axis.Integer(0, 2, name='ntoptaggable', label='Top-taggable AK8 jets', underflow=False),
                 storage=hist.storage.Weight(),
             ),
             'j1pt': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.Regular(40,30,1250., name='j1pt', label='AK4 Leading Jet Pt'),
-                hist.axis.Variable([0, self._TvsQCDwp[self._year], 1], name='TvsQCD', label='TvsQCD', flow=False),
+                hist.axis.Integer(0, 2, name='ntoptaggable', label='Top-taggable AK8 jets', underflow=False),
                 storage=hist.storage.Weight(),
             ),
             'j1eta': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.Regular(35,-3.5,3.5, name='j1eta', label='AK4 Leading Jet Eta'),
-                hist.axis.Variable([0, self._TvsQCDwp[self._year], 1], name='TvsQCD', label='TvsQCD', flow=False),
+                hist.axis.Integer(0, 2, name='ntoptaggable', label='Top-taggable AK8 jets', underflow=False),
                 storage=hist.storage.Weight(),
             ),
             'j1phi': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.Regular(35,-3.5,3.5, name='j1phi', label='AK4 Leading Jet Phi'),
-                hist.axis.Variable([0, self._TvsQCDwp[self._year], 1], name='TvsQCD', label='TvsQCD', flow=False),
+                hist.axis.Integer(0, 2, name='ntoptaggable', label='Top-taggable AK8 jets', underflow=False),
                 storage=hist.storage.Weight(),
             ),
             'fj1pt': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.Regular(30,160.,1250., name='fj1pt', label='AK8 Leading SoftDrop Jet Pt'),
-                hist.axis.Variable([0, self._TvsQCDwp[self._year], 1], name='TvsQCD', label='TvsQCD', flow=False),
+                hist.axis.Integer(0, 2, name='ntoptaggable', label='Top-taggable AK8 jets', underflow=False),
                 storage=hist.storage.Weight(),
             ),
             'fj1eta': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.Regular(35,-3.5,3.5, name='fj1eta', label='AK8 Leading SoftDrop Jet Eta'),
-                hist.axis.Variable([0, self._TvsQCDwp[self._year], 1], name='TvsQCD', label='TvsQCD', flow=False),
+                hist.axis.Integer(0, 2, name='ntoptaggable', label='Top-taggable AK8 jets', underflow=False),
                 storage=hist.storage.Weight(),
             ),
             'fj1phi': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.Regular(35,-3.5,3.5, name='fj1phi', label='AK8 Leading SoftDrop Jet Phi'),
-                hist.axis.Variable([0, self._TvsQCDwp[self._year], 1], name='TvsQCD', label='TvsQCD', flow=False),
+                hist.axis.Integer(0, 2, name='ntoptaggable', label='Top-taggable AK8 jets', underflow=False),
                 storage=hist.storage.Weight(),
             ),
             'njets': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.IntCategory([0, 1, 2, 3, 4, 5, 6], name='njets', label='AK4 Number of Jets'),
-                hist.axis.Variable([0, self._TvsQCDwp[self._year], 1], name='TvsQCD', label='TvsQCD', flow=False),
+                hist.axis.Integer(0, 2, name='ntoptaggable', label='Top-taggable AK8 jets', underflow=False),
                 storage=hist.storage.Weight(),
             ),
             'nbtagM': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.IntCategory([0, 1, 2, 3, 4, 5, 6], name='nbtagM', label='AK4 Number of UParT Medium b-tagged Jets'),
-                hist.axis.Variable([0, self._TvsQCDwp[self._year], 1], name='TvsQCD', label='TvsQCD', flow=False),
+                hist.axis.Integer(0, 2, name='ntoptaggable', label='Top-taggable AK8 jets', underflow=False),
                 storage=hist.storage.Weight(),
             ),
             'nfjclean': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.IntCategory([0, 1, 2, 3, 4], name='nfjclean', label='AK8 Number of Cleaned Jets'),
-                hist.axis.Variable([0, self._TvsQCDwp[self._year], 1], name='TvsQCD', label='TvsQCD', flow=False),
+                hist.axis.Integer(0, 2, name='ntoptaggable', label='Top-taggable AK8 jets', underflow=False),
                 storage=hist.storage.Weight(),
             ),
             'mT': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.Regular(20,0,600, name='mT', label='Transverse Mass'),
-                hist.axis.Variable([0, self._TvsQCDwp[self._year], 1], name='TvsQCD', label='TvsQCD', flow=False),
+                hist.axis.Integer(0, 2, name='ntoptaggable', label='Top-taggable AK8 jets', underflow=False),
                 storage=hist.storage.Weight(),
             ),
             'l1pt': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.Regular(40,30,1250, name='l1pt', label='Leading Lepton Pt'),
-                hist.axis.Variable([0, self._TvsQCDwp[self._year], 1], name='TvsQCD', label='TvsQCD', flow=False),
+                hist.axis.Integer(0, 2, name='ntoptaggable', label='Top-taggable AK8 jets', underflow=False),
                 storage=hist.storage.Weight(),
             ),
             'l1eta': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.Regular(48,-2.4,2.4, name='l1eta', label='Leading Lepton Eta'),
-                hist.axis.Variable([0, self._TvsQCDwp[self._year], 1], name='TvsQCD', label='TvsQCD', flow=False),
+                hist.axis.Integer(0, 2, name='ntoptaggable', label='Top-taggable AK8 jets', underflow=False),
                 storage=hist.storage.Weight(),
             ),
             'l1phi': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.Regular(64,-3.2,3.2, name='l1phi', label='Leading Lepton Phi'),
-                hist.axis.Variable([0, self._TvsQCDwp[self._year], 1], name='TvsQCD', label='TvsQCD', flow=False),
+                hist.axis.Integer(0, 2, name='ntoptaggable', label='Top-taggable AK8 jets', underflow=False),
                 storage=hist.storage.Weight(),
             ),
     }
@@ -501,26 +505,27 @@ class AnalysisProcessor(processor.ProcessorABC):
 
         # Muons carry the momentum scale and resolution corrections here (see process)
         mu = events.Muon
+        # The MUO scale factors are binned in the signed eta, and differ between the two sides of the detector
         mu['isloose'] = isLooseMuon(mu)
         mu['id_sf'] = ak.where(
             mu.isloose, 
-            get_mu_loose_id_sf(self._year, abs(mu.eta), mu.pt), 
+            get_mu_loose_id_sf(self._year, mu.eta, mu.pt), 
             ak.ones_like(mu.pt)
         )
         mu['iso_sf'] = ak.where(
             mu.isloose, 
-            get_mu_loose_iso_sf(self._year, abs(mu.eta), mu.pt), 
+            get_mu_loose_iso_sf(self._year, mu.eta, mu.pt), 
             ak.ones_like(mu.pt)
         )
         mu['istight'] = isTightMuon(mu)
         mu['id_sf'] = ak.where(
             mu.istight, 
-            get_mu_tight_id_sf(self._year, abs(mu.eta), mu.pt), 
+            get_mu_tight_id_sf(self._year, mu.eta, mu.pt), 
             mu.id_sf
         )
         mu['iso_sf'] = ak.where(
             mu.istight, 
-            get_mu_tight_iso_sf(self._year, abs(mu.eta), mu.pt), 
+            get_mu_tight_iso_sf(self._year, mu.eta, mu.pt), 
             mu.iso_sf
         )
         mu['T'] = ak.zip(
@@ -771,13 +776,11 @@ class AnalysisProcessor(processor.ProcessorABC):
             # Isolation weights for muons
             ###
 
-            '''
             isolation = {
                 'sr': np.ones(len(events), dtype='float'),
                 'tmcr': leading_mu.iso_sf,
                 'tecr': np.ones(len(events), dtype='float'),
             }
-            '''
 
             ###
             # AK4 b-tagging weights
@@ -879,20 +882,29 @@ class AnalysisProcessor(processor.ProcessorABC):
         #selection.add('leading_e_pt',(leading_e.pt>40))
         selection.add('noextrab', (j_nbtagM==0))
         selection.add('extrab', (j_nbtagM>0))
-        # Boosted category: exactly one top-taggable AK8 jet ('fatjet'), which is top-tagged ('toptagged').
-        # 'nofatjet' is for the resolved category, not implemented yet.
-        selection.add('fatjet', (fj_nclean>0)&(fj_ntoptaggable==1))
+        selection.add('fatjet', (fj_nclean>0))
         selection.add('toptagged', (fj_ntoptagged==1))
-        selection.add('nofatjet', (fj_ntoptaggable==0))
         # Jet veto map: an event selection, evaluated on jets with the final energy corrections.
         selection.add('jetvetomap', passJetVetoMap(j, events.Muon, passJetID(j, 'AK4PUPPI_Tight', self._year), self._year))
         selection.add('met100',(met.pt>100))
 
-        regions = {
-            'sr': ['toptagged','fatjet','iszeroL','noextrab','met_filters','jetvetomap','met_triggers'],
-            'tmcr': ['toptagged','isoneM','fatjet','extrab','met_filters','jetvetomap','met_triggers'],
-            'tecr': ['toptagged','isoneE','fatjet','extrab','met_filters','jetvetomap','singleelectron_triggers','met100'],
-        }
+        # Region definitions, one dictionary per category. The index is the number of top-taggable AK8 jets
+        # of the event: regions[0] is the resolved category, regions[1] the boosted one.
+        # Events with two or more top-taggable AK8 jets are in neither.
+        regions = [
+            {
+                # Resolved: PLACEHOLDER, only the requirements common to the two categories.
+                'sr': ['iszeroL','noextrab','met_filters','jetvetomap','met_triggers'],
+                'tmcr': ['isoneM','extrab','met_filters','jetvetomap','met_triggers'],
+                'tecr': ['isoneE','extrab','met_filters','jetvetomap','singleelectron_triggers','met100'],
+            },
+            {
+                # Boosted
+                'sr': ['toptagged','fatjet','iszeroL','noextrab','met_filters','jetvetomap','met_triggers'],
+                'tmcr': ['toptagged','isoneM','fatjet','extrab','met_filters','jetvetomap','met_triggers'],
+                'tecr': ['toptagged','isoneE','fatjet','extrab','met_filters','jetvetomap','singleelectron_triggers','met100'],
+            },
+        ]
 
         def normalize(val, cut):
             if cut is None:
@@ -903,7 +915,12 @@ class AnalysisProcessor(processor.ProcessorABC):
                 return ar
                 
         def fill(region, systematic):
-            cut = selection.all(*regions[region])
+            # regions[fj_ntoptaggable]: each event is tested against the definition of the region for its own
+            # number of top-taggable AK8 jets. Events with two or more do not pass.
+            n = normalize(fj_ntoptaggable, None)
+            cut = np.select([n == 0, n == 1],
+                            [selection.all(*regions[0][region]), selection.all(*regions[1][region])],
+                            default=False)
             sname = 'nominal' if systematic is None else systematic
             if systematic in weights.variations:
                 weight = weights.weight(modifier=systematic)[cut]
@@ -913,13 +930,13 @@ class AnalysisProcessor(processor.ProcessorABC):
                 weight = weights.weight()[cut]
             if not isData:
                 # Region-dependent weights; events without the lepton of the region do not pass its selection
-                weight = weight*ak.to_numpy(ak.fill_none(trig[region]*ids[region]*reco[region], 1.))[cut]
+                weight = weight*ak.to_numpy(ak.fill_none(trig[region]*ids[region]*reco[region]*isolation[region], 1.))[cut]
             output['template'].fill(
                   region=region,
                   systematic=sname,
                   recoil=normalize(u[region].r, cut),
                   fjmass=normalize(leading_fj.msd_corr, cut),
-                  TvsQCD=normalize(leading_fj.TvsQCD, cut),
+                  ntoptaggable=normalize(fj_ntoptaggable, cut),
                   weight=weight
             )
             if systematic is None:
@@ -957,20 +974,23 @@ class AnalysisProcessor(processor.ProcessorABC):
                     normalized_variable = {variable: normalize(variables[variable],cut)}
                     output[variable].fill(
                         region=region,
-                        TvsQCD=normalize(leading_fj.TvsQCD,cut),
+                        ntoptaggable=normalize(fj_ntoptaggable, cut),
                         **normalized_variable,
                         weight=weight,
                     )
                 output['TvsQCD'].fill(
                       region=region,
                       TvsQCD=normalize(leading_fj.TvsQCD, cut),
+                      ntoptaggable=normalize(fj_ntoptaggable, cut),
                       weight=weight
                 )
 
         def fill_btag(region):
             # Jets whose b-tag decision the analysis uses (j_iso), in events passing the selection of the
             # region without its b-tag requirements. Unweighted, for every working point of the tagger.
-            cut = selection.all(*[c for c in regions[region] if c not in ('noextrab', 'extrab')])
+            # Boosted category only, until the resolved selection is implemented
+            n = normalize(fj_ntoptaggable, None)
+            cut = selection.all(*[c for c in regions[1][region] if c not in ('noextrab', 'extrab')]) & (n == 1)
             jets = j_iso[cut]
             for wp, threshold in btagWPs.items():
                 passbtag = (jets.btagUParTAK4B > threshold)
@@ -989,7 +1009,7 @@ class AnalysisProcessor(processor.ProcessorABC):
         else:
             systematics = [shift_name]
             
-        for region in regions:
+        for region in regions[0]:
             if region not in selected_regions: continue
 
             ###
@@ -1000,10 +1020,11 @@ class AnalysisProcessor(processor.ProcessorABC):
             selection.add('mindphi_'+region, (ak.min(abs(u[region].delta_phi(j_clean.T)), axis=1, mask_identity=False) > 0.4))
             selection.add('minDphi_'+region, (ak.min(abs(u[region].delta_phi(fj_clean.T)), axis=1, mask_identity=False) > 0.8))
             selection.add('calo_'+region, ( (abs(calomet.pt - met.pt) / u[region].r) < 0.5))
-            regions[region].insert(0, 'recoil_'+region)
-            regions[region].insert(3, 'mindphi_'+region)
-            regions[region].insert(4, 'minDphi_'+region)
-            regions[region].insert(5, 'calo_'+region)
+            for category in regions:
+                category[region].insert(0, 'recoil_'+region)
+                category[region].insert(3, 'mindphi_'+region)
+                category[region].insert(4, 'minDphi_'+region)
+                category[region].insert(5, 'calo_'+region)
             if region in mT:
                 selection.add('mT_'+region, (mT[region]<150))
 

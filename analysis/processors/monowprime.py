@@ -750,17 +750,20 @@ class AnalysisProcessor(processor.ProcessorABC):
         # not belong to the hadronic top quark candidate.
         # In ttbar events with a leptonic top quark decay, the extra b jet and the missing momentum come from
         # that top quark, and m_T^b is bounded by the top quark mass.
-        # Boosted category: the extra b jets are the b-tagged AK4 jets that do not overlap with the AK8 jet
-        # (j_iso_btagM). Resolved category: the b-tagged jets not used to reconstruct the top quark; NOT IMPLEMENTED,
-        # the same jets as the boosted category are used for now.
         # No value in events without an extra b jet.
         # In the control regions the recoil takes the place of the missing momentum, as in the signal region.
-        def get_mTb(recoil):
-            leading = ak.argmax(j_iso_btagM.pt, axis=1, keepdims=True)
-            b = ak.firsts(j_iso_btagM[leading])
+        def get_mTb(recoil, bjets):
+            leading = ak.argmax(bjets.pt, axis=1, keepdims=True)
+            b = ak.firsts(bjets[leading])
             return np.sqrt(2*b.pt*recoil.r*(1-np.cos(recoil.delta_phi(b.T))))
 
-        mTb = {region: get_mTb(u[region]) for region in u}
+        # One definition per category, indexed by the number of top-taggable AK8 jets, as the regions.
+        # Resolved (0): the extra b jets are the b-tagged AK4 jets not used in the top quark candidate.
+        # Boosted (1): the b-tagged AK4 jets that do not overlap with the AK8 jet.
+        mTb = [
+            {region: get_mTb(u[region], j_extra_btagM) for region in u},
+            {region: get_mTb(u[region], j_iso_btagM) for region in u},
+        ]
 
         ###
         #Calculating weights
@@ -1025,7 +1028,7 @@ class AnalysisProcessor(processor.ProcessorABC):
                     'njets':                  j_nclean,
                     'nbtagM':                 j_nbtagM,
                     'nfjclean':               fj_nclean,
-                    'mTb':                    mTb[region],
+                    'mTb':                    ak.where(fj_ntoptaggable==0, mTb[0][region], mTb[1][region]),
                     'wmass':                  w_candidate.mass,
                     'topmass':                top_candidate.mass,
                 }
@@ -1091,8 +1094,14 @@ class AnalysisProcessor(processor.ProcessorABC):
             selection.add('mindphi_'+region, (ak.min(abs(u[region].delta_phi(j_clean.T)), axis=1, mask_identity=False) > 0.4))
             selection.add('minDphi_'+region, (ak.min(abs(u[region].delta_phi(fj_clean.T)), axis=1, mask_identity=False) > 0.8))
             selection.add('calo_'+region, ( (abs(calomet.pt - met.pt) / u[region].r) < 0.5))
-            # ttbar veto: m_T^b above the top quark mass endpoint. Events without an extra b jet do not pass.
-            selection.add('ttveto_'+region, ak.fill_none(mTb[region] >= 175, False))
+            # ttbar veto: m_T^b above the top quark mass endpoint, with the m_T^b of the category of the event
+            # (mTb[fj_ntoptaggable]). Events without an extra b jet do not pass.
+            n = normalize(fj_ntoptaggable, None)
+            selection.add('ttveto_'+region, np.select(
+                [n == 0, n == 1],
+                [normalize(ak.fill_none(mTb[0][region] >= 175, False), None), normalize(ak.fill_none(mTb[1][region] >= 175, False), None)],
+                default=False
+            ))
             for category in regions:
                 category[region].insert(0, 'recoil_'+region)
                 category[region].insert(3, 'mindphi_'+region)

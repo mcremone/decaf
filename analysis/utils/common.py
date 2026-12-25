@@ -100,11 +100,38 @@ upartak4WPs = {
 btagWPs = {
     'upartak4': upartak4WPs
 }
-    
+
+
+#########
+## Top tagging wp
+## 2024 (Summer24): GloParT (v3) working points from JME, file
+## /cvmfs/cms-griddata.cern.ch/cat/metadata/JME/Run3-24CDEReprocessingFGHIPrompt-Summer24-NanoAODv15/add-GloParT3-WPs/toptagging.json.gz,
+## correction globalParT3_TopvsQCD_wp_values (L_wp2, M_wp2, T_wp2).
+## Mass-decorrelated discriminant, to be computed from NanoAODv15 as
+## (FatJet_globalParT3_TopbWqq + FatJet_globalParT3_TopbWq) / (FatJet_globalParT3_TopbWqq + FatJet_globalParT3_TopbWq + FatJet_globalParT3_QCD)
+## Defined at fixed QCD mistag rate in simulation (Pythia pT-binned QCD), for AK8 PUPPI
+## jets with 400 < pT < 600 GeV and 90 < mSD < 250 GeV:
+##   loose : 5% mistag,   88.6% efficiency for fully and semi-merged top quarks (Powheg ttbar)
+##   medium: 1% mistag,   64.9% efficiency
+##   tight : 0.1% mistag, 29.9% efficiency
+
+glopart3WPs = {
+    '2024': {
+        'loose'  : 0.3837890625,
+        'medium' : 0.85302734375,
+        'tight'  : 0.9814453125
+    },
+}
+
+toptagWPs = {
+    'glopart3': glopart3WPs
+}
+
 common = {}
 common['sigmoid'] = sigmoid
 common['passJetVetoMap'] = passJetVetoMap
 common['passPileupJetID'] = passPileupJetID
 common['btagWPs'] = btagWPs
+common['toptagWPs'] = toptagWPs
 path = "decaf/analysis/data/" if "srv" in os.getcwd() else "data/"   ### to make it run with coffea4bees
 save(common, f'{path}/common.coffea')

@@ -646,6 +646,27 @@ def get_jec_stack(year, jet_type='AK4PFPuppi', isData=False, unc_sources=('Total
     )
 
 
+####
+# Top tagging scale factors
+# PLACEHOLDER: JME has not released scale factors for the mass-decorrelated GloParT
+# discriminant (globalParT3_TopvsQCD, working points in common.py) for 2024, so the function
+# returns 1 for every jet and for every variation.
+# The 2024 file
+# /cvmfs/cms-griddata.cern.ch/cat/metadata/JME/Run3-24CDEReprocessingFGHIPrompt-Summer24-NanoAODv15/add-W-Top-SF/toptagging.json.gz
+# only has scale factors for other taggers (tau32, ParticleNet with mass, globalParT3_withMassTopvsQCD),
+# as corrections with inputs (systematic: central/up/down, working_point, pt) and 300 < pT < 1200 GeV.
+# When the scale factors are released: read the file here, above the function, as for the
+# other corrections, and evaluate it in the function with the same arguments.
+####
+
+def get_top_tag_sf(year, wp, pt, variation='central'):
+    """
+    wp: loose, medium or tight; pt: AK8 jet pT; variation: central, up or down.
+    Returns one scale factor per jet.
+    """
+    return ak.ones_like(pt)
+
+
 corrections = {}
 corrections = {
     'get_met_trig_weight':      get_met_trig_weight,
@@ -665,6 +686,7 @@ corrections = {
     'get_btag_weight':          BTagCorrector,
     'get_jec_stack':            get_jec_stack,
     'get_mu_pt_sf':             get_mu_pt_sf,
+    'get_top_tag_sf':           get_top_tag_sf,
 }
 
 

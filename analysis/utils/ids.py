@@ -200,7 +200,7 @@ def passJetID(jets, key, year='2024'):
 
 def isGoodAK8(fj, year='2024'):
 
-    # Object-level threshold only; the 450 GeV requirement of the boosted
+    # Object-level threshold only; the 400 GeV requirement of the boosted
     # category belongs to the event selection.
     mask = (fj.pt > 200) & (abs(fj.eta) < 2.4) & passJetID(fj, 'AK8PUPPI_Tight', year)
 

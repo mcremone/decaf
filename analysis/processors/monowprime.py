@@ -700,14 +700,18 @@ class AnalysisProcessor(processor.ProcessorABC):
             'tmcr'  : np.sqrt(2*leading_mu.pt*met.pt*(1-np.cos(met.delta_phi(leading_mu.T)))) 
         }
 
-        # m_T^b: transverse mass of the recoil and the b-tagged AK4 jet closest to it in azimuth.
-        # For semileptonic ttbar with a lost lepton, where the missing momentum and the b jet come from
-        # the same top quark, it is bounded by the top quark mass.
-        # Same b-tagged jets as the event selection (j_btagM); no value in events without one.
+        # m_T^b: transverse mass of the recoil and the leading extra b jet, the b-tagged AK4 jet that does
+        # not belong to the hadronic top quark candidate.
+        # In ttbar events with a leptonic top quark decay, the extra b jet and the missing momentum come from
+        # that top quark, and m_T^b is bounded by the top quark mass.
+        # Boosted category: the extra b jets are the b-tagged AK4 jets that do not overlap with the AK8 jet
+        # (j_btagM). Resolved category: the b-tagged jets not used to reconstruct the top quark; NOT IMPLEMENTED,
+        # the same jets as the boosted category are used for now.
+        # No value in events without an extra b jet.
         # In the control regions the recoil takes the place of the missing momentum, as in the signal region.
         def get_mTb(recoil):
-            closest = ak.argmin(abs(recoil.delta_phi(j_btagM.T)), axis=1, keepdims=True)
-            b = ak.firsts(j_btagM[closest])
+            leading = ak.argmax(j_btagM.pt, axis=1, keepdims=True)
+            b = ak.firsts(j_btagM[leading])
             return np.sqrt(2*b.pt*recoil.r*(1-np.cos(recoil.delta_phi(b.T))))
 
         mTb = {region: get_mTb(u[region]) for region in u}
@@ -898,8 +902,8 @@ class AnalysisProcessor(processor.ProcessorABC):
         selection.add('isoneM', (e_nloose==0)&(mu_ntight==1)&(mu_nloose==1)&(tau_nloose==0)&(pho_nloose==0))
         selection.add('isoneE', (e_ntight==1)&(e_nloose==1)&(mu_nloose==0)&(tau_nloose==0)&(pho_nloose==0))
         #selection.add('leading_e_pt',(leading_e.pt>40))
-        selection.add('noextrab', (j_nbtagM==0))
-        selection.add('extrab', (j_nbtagM>0))
+        # Exactly one extra b jet (b-tagged AK4 jet that does not overlap with the AK8 jet)
+        selection.add('extrab', (j_nbtagM==1))
         selection.add('fatjet', (fj_nclean>0))
         selection.add('toptagged', (fj_ntoptagged==1))
         # Jet veto map: an event selection, evaluated on jets with the final energy corrections.
@@ -912,13 +916,13 @@ class AnalysisProcessor(processor.ProcessorABC):
         regions = [
             {
                 # Resolved: PLACEHOLDER, only the requirements common to the two categories.
-                'sr': ['iszeroL','noextrab','met_filters','jetvetomap','met_triggers'],
+                'sr': ['iszeroL','extrab','met_filters','jetvetomap','met_triggers'],
                 'tmcr': ['isoneM','extrab','met_filters','jetvetomap','met_triggers'],
                 'tecr': ['isoneE','extrab','met_filters','jetvetomap','singleelectron_triggers','met100'],
             },
             {
                 # Boosted
-                'sr': ['toptagged','fatjet','iszeroL','noextrab','met_filters','jetvetomap','met_triggers'],
+                'sr': ['toptagged','fatjet','iszeroL','extrab','met_filters','jetvetomap','met_triggers'],
                 'tmcr': ['toptagged','isoneM','fatjet','extrab','met_filters','jetvetomap','met_triggers'],
                 'tecr': ['toptagged','isoneE','fatjet','extrab','met_filters','jetvetomap','singleelectron_triggers','met100'],
             },
@@ -1009,7 +1013,7 @@ class AnalysisProcessor(processor.ProcessorABC):
             # region without its b-tag requirements. Unweighted, for every working point of the tagger.
             # Boosted category only, until the resolved selection is implemented
             n = normalize(fj_ntoptaggable, None)
-            cut = selection.all(*[c for c in regions[1][region] if c not in ('noextrab', 'extrab')]) & (n == 1)
+            cut = selection.all(*[c for c in regions[1][region] if c not in ('extrab', 'ttveto_'+region)]) & (n == 1)
             jets = j_iso[cut]
             for wp, threshold in btagWPs.items():
                 passbtag = (jets.btagUParTAK4B > threshold)
@@ -1039,11 +1043,14 @@ class AnalysisProcessor(processor.ProcessorABC):
             selection.add('mindphi_'+region, (ak.min(abs(u[region].delta_phi(j_clean.T)), axis=1, mask_identity=False) > 0.4))
             selection.add('minDphi_'+region, (ak.min(abs(u[region].delta_phi(fj_clean.T)), axis=1, mask_identity=False) > 0.8))
             selection.add('calo_'+region, ( (abs(calomet.pt - met.pt) / u[region].r) < 0.5))
+            # ttbar veto: m_T^b above the top quark mass endpoint. Events without an extra b jet do not pass.
+            selection.add('ttveto_'+region, ak.fill_none(mTb[region] >= 175, False))
             for category in regions:
                 category[region].insert(0, 'recoil_'+region)
                 category[region].insert(3, 'mindphi_'+region)
                 category[region].insert(4, 'minDphi_'+region)
                 category[region].insert(5, 'calo_'+region)
+                category[region].append('ttveto_'+region)
             if region in mT:
                 selection.add('mT_'+region, (mT[region]<150))
 

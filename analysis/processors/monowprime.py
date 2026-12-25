@@ -281,6 +281,18 @@ class AnalysisProcessor(processor.ProcessorABC):
                 hist.axis.Integer(0, 2, name='ntoptaggable', label='Top-taggable AK8 jets', underflow=False),
                 storage=hist.storage.Weight(),
             ),
+            'wmass': hist.Hist(
+                hist.axis.StrCategory([], name='region', growth=True),
+                hist.axis.Regular(30,0,300, name='wmass', label=r'W candidate mass [GeV]'),
+                hist.axis.Integer(0, 2, name='ntoptaggable', label='Top-taggable AK8 jets', underflow=False),
+                storage=hist.storage.Weight(),
+            ),
+            'topmass': hist.Hist(
+                hist.axis.StrCategory([], name='region', growth=True),
+                hist.axis.Regular(40,0,400, name='topmass', label=r'Top quark candidate mass [GeV]'),
+                hist.axis.Integer(0, 2, name='ntoptaggable', label='Top-taggable AK8 jets', underflow=False),
+                storage=hist.storage.Weight(),
+            ),
             'mTb': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.Regular(30,0,600, name='mTb', label=r'$m_{T}^{b}$ [GeV]'),
@@ -665,6 +677,16 @@ class AnalysisProcessor(processor.ProcessorABC):
         )
         j['isiso'] = ak.all(j.metric_table(leading_fj) > 0.8, axis=2)
         j['isbtagM'] = (j.btagUParTAK4B>btagWPs['medium'])
+        # Quark (u, d, s, c) versus gluon score, from the UParT class probabilities:
+        #   btagUParTAK4QvG = (u+d+s)/(u+d+s+g) and btagUParTAK4CvL = c/(c+u+d+s+g), so that
+        #   1 - (1-QvG)*(1-CvL) = (u+d+s+c)/(u+d+s+c+g).
+        # Charm is included because about half of the hadronic W boson decays are W -> cs.
+        # NanoAOD stores -1 when a score is not defined: those jets get -1 and rank last.
+        j['qvg'] = ak.where(
+            (j.btagUParTAK4QvG >= 0) & (j.btagUParTAK4CvL >= 0),
+            1 - (1 - j.btagUParTAK4QvG)*(1 - j.btagUParTAK4CvL),
+            -1.
+        )
         
         j['T'] = ak.zip(
             {
@@ -677,13 +699,37 @@ class AnalysisProcessor(processor.ProcessorABC):
         j_good = j[j.isgood]
         j_clean = j_good[j_good.isclean]
         j_iso = j_clean[j_clean.isiso]
-        j_btagM = j_iso[j_iso.isbtagM]
+        j_btagM = j_clean[j_clean.isbtagM]
+        j_iso_btagM = j_iso[j_iso.isbtagM]
         j_ntot=ak.num(j, axis=1)
         j_ngood=ak.num(j_good, axis=1)
         j_nclean=ak.num(j_clean, axis=1)
         j_niso=ak.num(j_iso, axis=1)
         j_nbtagM=ak.num(j_btagM, axis=1)
+        j_iso_nbtagM=ak.num(j_iso_btagM, axis=1)
         leading_j = ak.firsts(j_clean)
+
+        ###
+        # W boson candidate of the resolved category: the two most quark-like AK4 jets among those that
+        # are not b-tagged. No mass information is used to choose them.
+        # No candidate in events with fewer than two such jets.
+        ###
+
+        j_nonb = j_clean[~j_clean.isbtagM]
+        j_nonb = j_nonb[ak.argsort(j_nonb.qvg, axis=1, ascending=False)]
+        j_w = ak.pad_none(j_nonb, 2, axis=1)
+        w_candidate = j_w[:, 0] + j_w[:, 1]
+
+        ###
+        # Top quark candidate of the resolved category: the W boson candidate and the b-tagged AK4 jet
+        # closest to it in Delta R. The other b-tagged jets are the extra b jets of the category.
+        # No candidate in events without a W boson candidate or without a b-tagged jet.
+        ###
+
+        j_btagM_ranked = j_btagM[ak.argsort(j_btagM.delta_r(w_candidate), axis=1)]
+        b_top = ak.firsts(j_btagM_ranked)
+        top_candidate = w_candidate + b_top
+        j_extra_btagM = j_btagM_ranked[:, 1:]
 
         ###
         # Calculate recoil and transverse mass
@@ -704,17 +750,22 @@ class AnalysisProcessor(processor.ProcessorABC):
         # not belong to the hadronic top quark candidate.
         # In ttbar events with a leptonic top quark decay, the extra b jet and the missing momentum come from
         # that top quark, and m_T^b is bounded by the top quark mass.
-        # Boosted category: the extra b jets are the b-tagged AK4 jets that do not overlap with the AK8 jet
-        # (j_btagM). Resolved category: the b-tagged jets not used to reconstruct the top quark; NOT IMPLEMENTED,
-        # the same jets as the boosted category are used for now.
-        # No value in events without an extra b jet.
+        # -1 in events without an extra b jet.
         # In the control regions the recoil takes the place of the missing momentum, as in the signal region.
-        def get_mTb(recoil):
-            leading = ak.argmax(j_btagM.pt, axis=1, keepdims=True)
-            b = ak.firsts(j_btagM[leading])
-            return np.sqrt(2*b.pt*recoil.r*(1-np.cos(recoil.delta_phi(b.T))))
+        def get_mTb(recoil, bjets):
+            leading = ak.argmax(bjets.pt, axis=1, keepdims=True)
+            b = ak.firsts(bjets[leading])
+            return ak.fill_none(np.sqrt(2*b.pt*recoil.r*(1-np.cos(recoil.delta_phi(b.T)))), -1.)
 
-        mTb = {region: get_mTb(u[region]) for region in u}
+        # One definition per category, chosen event by event with the number of top-taggable AK8 jets.
+        # Resolved (0): the extra b jets are the b-tagged AK4 jets not used in the top quark candidate.
+        # Boosted: the b-tagged AK4 jets that do not overlap with the AK8 jet.
+        # ak.zip turns each dictionary into one array with a field per region, so that mTb[region] works.
+        mTb = ak.where(
+            fj_ntoptaggable==0,
+            ak.zip({region: get_mTb(u[region], j_extra_btagM) for region in u}),
+            ak.zip({region: get_mTb(u[region], j_iso_btagM) for region in u})
+        )
 
         ###
         #Calculating weights
@@ -903,7 +954,7 @@ class AnalysisProcessor(processor.ProcessorABC):
         selection.add('isoneE', (e_ntight==1)&(e_nloose==1)&(mu_nloose==0)&(tau_nloose==0)&(pho_nloose==0))
         #selection.add('leading_e_pt',(leading_e.pt>40))
         # Exactly one extra b jet (b-tagged AK4 jet that does not overlap with the AK8 jet)
-        selection.add('extrab', (j_nbtagM==1))
+        selection.add('extrab', (j_iso_nbtagM==1))
         selection.add('fatjet', (fj_nclean>0))
         selection.add('toptagged', (fj_ntoptagged==1))
         # Jet veto map: an event selection, evaluated on jets with the final energy corrections.
@@ -980,6 +1031,8 @@ class AnalysisProcessor(processor.ProcessorABC):
                     'nbtagM':                 j_nbtagM,
                     'nfjclean':               fj_nclean,
                     'mTb':                    mTb[region],
+                    'wmass':                  w_candidate.mass,
+                    'topmass':                top_candidate.mass,
                 }
                 if region in mT:
                     variables['mT']           = mT[region]
@@ -1043,8 +1096,8 @@ class AnalysisProcessor(processor.ProcessorABC):
             selection.add('mindphi_'+region, (ak.min(abs(u[region].delta_phi(j_clean.T)), axis=1, mask_identity=False) > 0.4))
             selection.add('minDphi_'+region, (ak.min(abs(u[region].delta_phi(fj_clean.T)), axis=1, mask_identity=False) > 0.8))
             selection.add('calo_'+region, ( (abs(calomet.pt - met.pt) / u[region].r) < 0.5))
-            # ttbar veto: m_T^b above the top quark mass endpoint. Events without an extra b jet do not pass.
-            selection.add('ttveto_'+region, ak.fill_none(mTb[region] >= 175, False))
+            # ttbar veto: m_T^b above the top quark mass endpoint
+            selection.add('ttveto_'+region, (mTb[region] >= 175))
             for category in regions:
                 category[region].insert(0, 'recoil_'+region)
                 category[region].insert(3, 'mindphi_'+region)

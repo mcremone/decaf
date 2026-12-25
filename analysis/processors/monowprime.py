@@ -906,10 +906,15 @@ class AnalysisProcessor(processor.ProcessorABC):
             },
         ]
 
-        def region_cut(region, ntoptaggable, skip=()):
-            # Events with ntoptaggable top-taggable AK8 jets passing the requirements of the region for that category
-            requirements = [c for c in regions[ntoptaggable][region] if c not in skip]
-            return selection.all(*requirements) & ak.to_numpy(fj_ntoptaggable==ntoptaggable)
+        def category_cut(region, skip=()):
+            # regions[fj_ntoptaggable]: each event is tested against the definition of the region for its own
+            # number of top-taggable AK8 jets. Events with a number that has no definition do not pass.
+            n = ak.to_numpy(fj_ntoptaggable)
+            return np.select(
+                [n == k for k in range(len(regions))],
+                [selection.all(*[c for c in regions[k][region] if c not in skip]) for k in range(len(regions))],
+                default=False
+            )
 
         def normalize(val, cut):
             if cut is None:
@@ -919,8 +924,8 @@ class AnalysisProcessor(processor.ProcessorABC):
                 ar = ak.to_numpy(ak.fill_none(val[cut], np.nan))
                 return ar
                 
-        def fill(region, ntoptaggable, systematic):
-            cut = region_cut(region, ntoptaggable)
+        def fill(region, systematic):
+            cut = category_cut(region)
             sname = 'nominal' if systematic is None else systematic
             if systematic in weights.variations:
                 weight = weights.weight(modifier=systematic)[cut]
@@ -985,10 +990,11 @@ class AnalysisProcessor(processor.ProcessorABC):
                       weight=weight
                 )
 
-        def fill_btag(region, ntoptaggable):
+        def fill_btag(region):
             # Jets whose b-tag decision the analysis uses (j_iso), in events passing the selection of the
             # region without its b-tag requirements. Unweighted, for every working point of the tagger.
-            cut = region_cut(region, ntoptaggable, skip=('noextrab', 'extrab'))
+            # Boosted category only, until the resolved selection is implemented
+            cut = category_cut(region, skip=('noextrab', 'extrab')) & ak.to_numpy(fj_ntoptaggable==1)
             jets = j_iso[cut]
             for wp, threshold in btagWPs.items():
                 passbtag = (jets.btagUParTAK4B > threshold)
@@ -1028,16 +1034,14 @@ class AnalysisProcessor(processor.ProcessorABC):
 
             if self._mode == 'btag':
                 # Signal regions only: the control region requirements do not change the jet kinematics
-                # Boosted category only, until the resolved selection is implemented
                 if region.startswith('sr'):
-                    fill_btag(region, 1)
+                    fill_btag(region)
                 continue
 
             for systematic in systematics:
                 if isData and systematic is not None:
                     continue
-                for ntoptaggable in range(len(regions)):
-                    fill(region, ntoptaggable, systematic)
+                fill(region, systematic)
 
         if self._mode == 'btag':
             # Jet counts: no normalisation to cross section and luminosity

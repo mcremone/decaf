@@ -109,7 +109,6 @@ class AnalysisProcessor(processor.ProcessorABC):
             'sr':    mc + ('JetMET',),
             'tmcr':  mc + ('JetMET',),
             'tecr':  mc + ('EGamma',),
-            'qcdcr': mc + ('JetMET',),
         }
         
         # Trigger paths follow the Run 3 mono-jet analysis (NPS-25-008, AN-2023/206,
@@ -683,7 +682,6 @@ class AnalysisProcessor(processor.ProcessorABC):
             'sr'    : met,
             'tecr'  : met+leading_e.T,
             'tmcr'  : met+leading_mu.T,
-            'qcdcr' : met,
         }
 
         mT = {
@@ -747,7 +745,6 @@ class AnalysisProcessor(processor.ProcessorABC):
                 'sr':   get_met_trig_weight(self._year, met.pt),
                 'tmcr': get_met_trig_weight(self._year, u['tmcr'].r),
                 'tecr': get_ele_trig_weight(self._year, leading_e.eta+leading_e.deltaEtaSC, leading_e.pt),
-                'qcdcr': get_met_trig_weight(self._year, met.pt),
             }
 
             ### 
@@ -758,7 +755,6 @@ class AnalysisProcessor(processor.ProcessorABC):
                 'sr':  np.ones(len(events), dtype='float'),
                 'tmcr': leading_mu.id_sf,
                 'tecr': leading_e.id_sf,
-                'qcdcr': np.ones(len(events), dtype='float'),
             }
            
             ###
@@ -769,7 +765,6 @@ class AnalysisProcessor(processor.ProcessorABC):
                 'sr': np.ones(len(events), dtype='float'),
                 'tmcr': np.ones(len(events), dtype='float'),
                 'tecr': leading_e.reco_sf,
-                'qcdcr': np.ones(len(events), dtype='float'),
             }
 
             ###
@@ -781,7 +776,6 @@ class AnalysisProcessor(processor.ProcessorABC):
                 'sr': np.ones(len(events), dtype='float'),
                 'tmcr': leading_mu.iso_sf,
                 'tecr': np.ones(len(events), dtype='float'),
-                'qcdcr': np.ones(len(events), dtype='float'),
             }
             '''
 
@@ -893,16 +887,11 @@ class AnalysisProcessor(processor.ProcessorABC):
         # Jet veto map: an event selection, evaluated on jets with the final energy corrections.
         selection.add('jetvetomap', passJetVetoMap(j, events.Muon, passJetID(j, 'AK4PUPPI_Tight', self._year), self._year))
         selection.add('met100',(met.pt>100))
-        selection.add('recoil_qcdcr', (u['qcdcr'].r>250))
-        selection.add('mindphi_qcdcr', (ak.min(abs(u['qcdcr'].delta_phi(j_clean.T)), axis=1, mask_identity=False) < 0.1))
-        selection.add('minDphi_qcdcr', (ak.min(abs(u['qcdcr'].delta_phi(fj_clean.T)), axis=1, mask_identity=False) > 1.5))
-        selection.add('calo_qcdcr', ((abs(calomet.pt - met.pt) / u['qcdcr'].r)<0.5))
 
         regions = {
             'sr': ['toptagged','fatjet','iszeroL','noextrab','met_filters','jetvetomap','met_triggers'],
             'tmcr': ['toptagged','isoneM','fatjet','extrab','met_filters','jetvetomap','met_triggers'],
             'tecr': ['toptagged','isoneE','fatjet','extrab','met_filters','jetvetomap','singleelectron_triggers','met100'],
-            'qcdcr': ['recoil_qcdcr','mindphi_qcdcr','minDphi_qcdcr','calo_qcdcr','toptagged','fatjet','iszeroL','noextrab','met_filters','jetvetomap','met_triggers'],
         }
 
         def normalize(val, cut):
@@ -1007,17 +996,16 @@ class AnalysisProcessor(processor.ProcessorABC):
             # Adding recoil and minDPhi requirements
             ###
 
-            if 'qcd' not in region:
-                selection.add('recoil_'+region, (u[region].r>250))
-                selection.add('mindphi_'+region, (ak.min(abs(u[region].delta_phi(j_clean.T)), axis=1, mask_identity=False) > 0.5))
-                selection.add('minDphi_'+region, (ak.min(abs(u[region].delta_phi(fj_clean.T)), axis=1, mask_identity=False) > 1.5))
-                selection.add('calo_'+region, ( (abs(calomet.pt - met.pt) / u[region].r) < 0.5))
-                regions[region].insert(0, 'recoil_'+region)
-                regions[region].insert(3, 'mindphi_'+region)
-                regions[region].insert(4, 'minDphi_'+region)
-                regions[region].insert(5, 'calo_'+region)
-                if region in mT:
-                    selection.add('mT_'+region, (mT[region]<150))
+            selection.add('recoil_'+region, (u[region].r>250))
+            selection.add('mindphi_'+region, (ak.min(abs(u[region].delta_phi(j_clean.T)), axis=1, mask_identity=False) > 0.5))
+            selection.add('minDphi_'+region, (ak.min(abs(u[region].delta_phi(fj_clean.T)), axis=1, mask_identity=False) > 1.5))
+            selection.add('calo_'+region, ( (abs(calomet.pt - met.pt) / u[region].r) < 0.5))
+            regions[region].insert(0, 'recoil_'+region)
+            regions[region].insert(3, 'mindphi_'+region)
+            regions[region].insert(4, 'minDphi_'+region)
+            regions[region].insert(5, 'calo_'+region)
+            if region in mT:
+                selection.add('mT_'+region, (mT[region]<150))
 
             if self._mode == 'btag':
                 # Signal regions only: the control region requirements do not change the jet kinematics

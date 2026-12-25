@@ -293,6 +293,12 @@ class AnalysisProcessor(processor.ProcessorABC):
                 hist.axis.Integer(0, 2, name='ntoptaggable', label='Top-taggable AK8 jets', underflow=False),
                 storage=hist.storage.Weight(),
             ),
+            'mWprime': hist.Hist(
+                hist.axis.StrCategory([], name='region', growth=True),
+                hist.axis.Regular(50,0,2500, name='mWprime', label=r"W' candidate mass [GeV]"),
+                hist.axis.Integer(0, 2, name='ntoptaggable', label='Top-taggable AK8 jets', underflow=False),
+                storage=hist.storage.Weight(),
+            ),
             'mTb': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.Regular(30,0,600, name='mTb', label=r'$m_{T}^{b}$ [GeV]'),
@@ -731,6 +737,29 @@ class AnalysisProcessor(processor.ProcessorABC):
         top_candidate = w_candidate + b_top
         j_extra_btagM = j_btagM_ranked[:, 1:]
 
+        # Masses of the two candidates; -1 in events without the candidate
+        wmass = ak.fill_none(w_candidate.mass, -1.)
+        topmass = ak.fill_none(top_candidate.mass, -1.)
+
+        ###
+        # W' boson candidate: the top quark candidate and the leading extra b jet.
+        # Resolved (0 top-taggable AK8 jets): the top quark candidate built from AK4 jets and the leading
+        # b-tagged AK4 jet not used in it.
+        # Boosted: the top-taggable AK8 jet and the leading b-tagged AK4 jet that does not overlap with it.
+        # -1 in events without a top quark candidate or without an extra b jet.
+        ###
+
+        def get_mWprime(top, bjets):
+            leading = ak.argmax(bjets.pt, axis=1, keepdims=True)
+            b = ak.firsts(bjets[leading])
+            return ak.fill_none((top + b).mass, -1.)
+
+        mWprime = ak.where(
+            fj_ntoptaggable==0,
+            get_mWprime(top_candidate, j_extra_btagM),
+            get_mWprime(leading_fj, j_iso_btagM)
+        )
+
         ###
         # Calculate recoil and transverse mass
         ###
@@ -957,6 +986,12 @@ class AnalysisProcessor(processor.ProcessorABC):
         selection.add('extrab', (j_iso_nbtagM==1))
         selection.add('fatjet', (fj_nclean>0))
         selection.add('toptagged', (fj_ntoptagged==1))
+        # Resolved category: at least four clean AK4 jets, of which exactly two are b-tagged,
+        # and the mass windows of the W boson and top quark candidates
+        selection.add('fourjets', (j_nclean>=4))
+        selection.add('twobjets', (j_nbtagM==2))
+        selection.add('wmass', (wmass > 60) & (wmass < 110))
+        selection.add('topmass', (topmass > 90) & (topmass < 250))
         # Jet veto map: an event selection, evaluated on jets with the final energy corrections.
         selection.add('jetvetomap', passJetVetoMap(j, events.Muon, passJetID(j, 'AK4PUPPI_Tight', self._year), self._year))
         selection.add('met100',(met.pt>100))
@@ -966,10 +1001,10 @@ class AnalysisProcessor(processor.ProcessorABC):
         # Events with two or more top-taggable AK8 jets are in neither.
         regions = [
             {
-                # Resolved: PLACEHOLDER, only the requirements common to the two categories.
-                'sr': ['iszeroL','extrab','met_filters','jetvetomap','met_triggers'],
-                'tmcr': ['isoneM','extrab','met_filters','jetvetomap','met_triggers'],
-                'tecr': ['isoneE','extrab','met_filters','jetvetomap','singleelectron_triggers','met100'],
+                # Resolved
+                'sr': ['topmass','wmass','fourjets','twobjets','iszeroL','met_filters','jetvetomap','met_triggers'],
+                'tmcr': ['topmass','wmass','fourjets','twobjets','isoneM','met_filters','jetvetomap','met_triggers'],
+                'tecr': ['topmass','wmass','fourjets','twobjets','isoneE','met_filters','jetvetomap','singleelectron_triggers','met100'],
             },
             {
                 # Boosted
@@ -1031,8 +1066,9 @@ class AnalysisProcessor(processor.ProcessorABC):
                     'nbtagM':                 j_nbtagM,
                     'nfjclean':               fj_nclean,
                     'mTb':                    mTb[region],
-                    'wmass':                  w_candidate.mass,
-                    'topmass':                top_candidate.mass,
+                    'mWprime':                mWprime,
+                    'wmass':                  wmass,
+                    'topmass':                topmass,
                 }
                 if region in mT:
                     variables['mT']           = mT[region]
@@ -1101,9 +1137,10 @@ class AnalysisProcessor(processor.ProcessorABC):
             for category in regions:
                 category[region].insert(0, 'recoil_'+region)
                 category[region].insert(3, 'mindphi_'+region)
-                category[region].insert(4, 'minDphi_'+region)
-                category[region].insert(5, 'calo_'+region)
+                category[region].insert(4, 'calo_'+region)
                 category[region].append('ttveto_'+region)
+            # Boosted category only: recoil away from the AK8 jets
+            regions[1][region].insert(4, 'minDphi_'+region)
             if region in mT:
                 selection.add('mT_'+region, (mT[region]<150))
 

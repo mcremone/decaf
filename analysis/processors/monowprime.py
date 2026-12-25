@@ -640,7 +640,7 @@ class AnalysisProcessor(processor.ProcessorABC):
         fj_ngood = ak.num(fj_good, axis=1)
         fj_nclean = ak.num(fj_clean, axis=1)
         fj_ntoptaggable = ak.num(fj_toptaggable, axis=1)
-        leading_fj = ak.firsts(fj_clean)
+        leading_fj = ak.firsts(fj_toptaggable)
 
         j = events.Jet
         # Jets carry the final energy corrections here (see process). Pileup jet ID: placeholder, no 2024 working point yet.

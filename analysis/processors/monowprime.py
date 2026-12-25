@@ -158,7 +158,8 @@ class AnalysisProcessor(processor.ProcessorABC):
         }
 
         # Categories: the axis 'ntoptaggable' of the histograms is the number of top-taggable AK8 jets.
-        # 0: resolved, 1: boosted. Events with two or more are in the overflow bin, in neither category.
+        # 0: resolved, 1: boosted, as the index of the region definitions (regions[0], regions[1]).
+        # Events with two or more are in neither category and are not filled.
         self.make_output = lambda: {
             'sumw': 0.,
             # Sum of generator weights for each theory variation, to separate their effect on
@@ -887,11 +888,28 @@ class AnalysisProcessor(processor.ProcessorABC):
         selection.add('jetvetomap', passJetVetoMap(j, events.Muon, passJetID(j, 'AK4PUPPI_Tight', self._year), self._year))
         selection.add('met100',(met.pt>100))
 
-        regions = {
-            'sr': ['toptagged','fatjet','iszeroL','noextrab','met_filters','jetvetomap','met_triggers'],
-            'tmcr': ['toptagged','isoneM','fatjet','extrab','met_filters','jetvetomap','met_triggers'],
-            'tecr': ['toptagged','isoneE','fatjet','extrab','met_filters','jetvetomap','singleelectron_triggers','met100'],
-        }
+        # Region definitions, one dictionary per category. The index is the number of top-taggable AK8 jets
+        # of the event: regions[0] is the resolved category, regions[1] the boosted one.
+        # Events with two or more top-taggable AK8 jets are in neither.
+        regions = [
+            {
+                # Resolved: PLACEHOLDER, only the requirements common to the two categories.
+                'sr': ['iszeroL','noextrab','met_filters','jetvetomap','met_triggers'],
+                'tmcr': ['isoneM','extrab','met_filters','jetvetomap','met_triggers'],
+                'tecr': ['isoneE','extrab','met_filters','jetvetomap','singleelectron_triggers','met100'],
+            },
+            {
+                # Boosted
+                'sr': ['toptagged','fatjet','iszeroL','noextrab','met_filters','jetvetomap','met_triggers'],
+                'tmcr': ['toptagged','isoneM','fatjet','extrab','met_filters','jetvetomap','met_triggers'],
+                'tecr': ['toptagged','isoneE','fatjet','extrab','met_filters','jetvetomap','singleelectron_triggers','met100'],
+            },
+        ]
+
+        def region_cut(region, ntoptaggable, skip=()):
+            # Events with ntoptaggable top-taggable AK8 jets passing the requirements of the region for that category
+            requirements = [c for c in regions[ntoptaggable][region] if c not in skip]
+            return selection.all(*requirements) & ak.to_numpy(fj_ntoptaggable==ntoptaggable)
 
         def normalize(val, cut):
             if cut is None:
@@ -901,8 +919,8 @@ class AnalysisProcessor(processor.ProcessorABC):
                 ar = ak.to_numpy(ak.fill_none(val[cut], np.nan))
                 return ar
                 
-        def fill(region, systematic):
-            cut = selection.all(*regions[region])
+        def fill(region, ntoptaggable, systematic):
+            cut = region_cut(region, ntoptaggable)
             sname = 'nominal' if systematic is None else systematic
             if systematic in weights.variations:
                 weight = weights.weight(modifier=systematic)[cut]
@@ -967,10 +985,10 @@ class AnalysisProcessor(processor.ProcessorABC):
                       weight=weight
                 )
 
-        def fill_btag(region):
+        def fill_btag(region, ntoptaggable):
             # Jets whose b-tag decision the analysis uses (j_iso), in events passing the selection of the
             # region without its b-tag requirements. Unweighted, for every working point of the tagger.
-            cut = selection.all(*[c for c in regions[region] if c not in ('noextrab', 'extrab')])
+            cut = region_cut(region, ntoptaggable, skip=('noextrab', 'extrab'))
             jets = j_iso[cut]
             for wp, threshold in btagWPs.items():
                 passbtag = (jets.btagUParTAK4B > threshold)
@@ -989,7 +1007,7 @@ class AnalysisProcessor(processor.ProcessorABC):
         else:
             systematics = [shift_name]
             
-        for region in regions:
+        for region in regions[0]:
             if region not in selected_regions: continue
 
             ###
@@ -1000,23 +1018,26 @@ class AnalysisProcessor(processor.ProcessorABC):
             selection.add('mindphi_'+region, (ak.min(abs(u[region].delta_phi(j_clean.T)), axis=1, mask_identity=False) > 0.4))
             selection.add('minDphi_'+region, (ak.min(abs(u[region].delta_phi(fj_clean.T)), axis=1, mask_identity=False) > 0.8))
             selection.add('calo_'+region, ( (abs(calomet.pt - met.pt) / u[region].r) < 0.5))
-            regions[region].insert(0, 'recoil_'+region)
-            regions[region].insert(3, 'mindphi_'+region)
-            regions[region].insert(4, 'minDphi_'+region)
-            regions[region].insert(5, 'calo_'+region)
+            for category in regions:
+                category[region].insert(0, 'recoil_'+region)
+                category[region].insert(3, 'mindphi_'+region)
+                category[region].insert(4, 'minDphi_'+region)
+                category[region].insert(5, 'calo_'+region)
             if region in mT:
                 selection.add('mT_'+region, (mT[region]<150))
 
             if self._mode == 'btag':
                 # Signal regions only: the control region requirements do not change the jet kinematics
+                # Boosted category only, until the resolved selection is implemented
                 if region.startswith('sr'):
-                    fill_btag(region)
+                    fill_btag(region, 1)
                 continue
 
             for systematic in systematics:
                 if isData and systematic is not None:
                     continue
-                fill(region, systematic)
+                for ntoptaggable in range(len(regions)):
+                    fill(region, ntoptaggable, systematic)
 
         if self._mode == 'btag':
             # Jet counts: no normalisation to cross section and luminosity

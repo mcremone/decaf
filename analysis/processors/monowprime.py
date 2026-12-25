@@ -1013,7 +1013,7 @@ class AnalysisProcessor(processor.ProcessorABC):
             # region without its b-tag requirements. Unweighted, for every working point of the tagger.
             # Boosted category only, until the resolved selection is implemented
             n = normalize(fj_ntoptaggable, None)
-            cut = selection.all(*[c for c in regions[1][region] if c != 'extrab']) & (n == 1)
+            cut = selection.all(*[c for c in regions[1][region] if c not in ('extrab', 'ttveto_'+region)]) & (n == 1)
             jets = j_iso[cut]
             for wp, threshold in btagWPs.items():
                 passbtag = (jets.btagUParTAK4B > threshold)
@@ -1043,11 +1043,14 @@ class AnalysisProcessor(processor.ProcessorABC):
             selection.add('mindphi_'+region, (ak.min(abs(u[region].delta_phi(j_clean.T)), axis=1, mask_identity=False) > 0.4))
             selection.add('minDphi_'+region, (ak.min(abs(u[region].delta_phi(fj_clean.T)), axis=1, mask_identity=False) > 0.8))
             selection.add('calo_'+region, ( (abs(calomet.pt - met.pt) / u[region].r) < 0.5))
+            # ttbar veto: m_T^b above the top quark mass endpoint. Events without an extra b jet do not pass.
+            selection.add('ttveto_'+region, ak.fill_none(mTb[region] >= 175, False))
             for category in regions:
                 category[region].insert(0, 'recoil_'+region)
                 category[region].insert(3, 'mindphi_'+region)
                 category[region].insert(4, 'minDphi_'+region)
                 category[region].insert(5, 'calo_'+region)
+                category[region].append('ttveto_'+region)
             if region in mT:
                 selection.add('mT_'+region, (mT[region]<150))
 

@@ -1137,9 +1137,10 @@ class AnalysisProcessor(processor.ProcessorABC):
             for category in regions:
                 category[region].insert(0, 'recoil_'+region)
                 category[region].insert(3, 'mindphi_'+region)
-                category[region].insert(4, 'minDphi_'+region)
-                category[region].insert(5, 'calo_'+region)
+                category[region].insert(4, 'calo_'+region)
                 category[region].append('ttveto_'+region)
+            # Boosted category only: recoil away from the AK8 jets
+            regions[1][region].insert(4, 'minDphi_'+region)
             if region in mT:
                 selection.add('mT_'+region, (mT[region]<150))
 

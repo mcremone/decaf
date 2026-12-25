@@ -677,12 +677,14 @@ class AnalysisProcessor(processor.ProcessorABC):
         j_good = j[j.isgood]
         j_clean = j_good[j_good.isclean]
         j_iso = j_clean[j_clean.isiso]
-        j_btagM = j_iso[j_iso.isbtagM]
+        j_btagM = j_clean[j_clean.isbtagM]
+        j_iso_btagM = j_iso[j_iso.isbtagM]
         j_ntot=ak.num(j, axis=1)
         j_ngood=ak.num(j_good, axis=1)
         j_nclean=ak.num(j_clean, axis=1)
         j_niso=ak.num(j_iso, axis=1)
         j_nbtagM=ak.num(j_btagM, axis=1)
+        j_iso_nbtagM=ak.num(j_iso_btagM, axis=1)
         leading_j = ak.firsts(j_clean)
 
         ###
@@ -705,13 +707,13 @@ class AnalysisProcessor(processor.ProcessorABC):
         # In ttbar events with a leptonic top quark decay, the extra b jet and the missing momentum come from
         # that top quark, and m_T^b is bounded by the top quark mass.
         # Boosted category: the extra b jets are the b-tagged AK4 jets that do not overlap with the AK8 jet
-        # (j_btagM). Resolved category: the b-tagged jets not used to reconstruct the top quark; NOT IMPLEMENTED,
+        # (j_iso_btagM). Resolved category: the b-tagged jets not used to reconstruct the top quark; NOT IMPLEMENTED,
         # the same jets as the boosted category are used for now.
         # No value in events without an extra b jet.
         # In the control regions the recoil takes the place of the missing momentum, as in the signal region.
         def get_mTb(recoil):
-            leading = ak.argmax(j_btagM.pt, axis=1, keepdims=True)
-            b = ak.firsts(j_btagM[leading])
+            leading = ak.argmax(j_iso_btagM.pt, axis=1, keepdims=True)
+            b = ak.firsts(j_iso_btagM[leading])
             return np.sqrt(2*b.pt*recoil.r*(1-np.cos(recoil.delta_phi(b.T))))
 
         mTb = {region: get_mTb(u[region]) for region in u}
@@ -903,7 +905,7 @@ class AnalysisProcessor(processor.ProcessorABC):
         selection.add('isoneE', (e_ntight==1)&(e_nloose==1)&(mu_nloose==0)&(tau_nloose==0)&(pho_nloose==0))
         #selection.add('leading_e_pt',(leading_e.pt>40))
         # Exactly one extra b jet (b-tagged AK4 jet that does not overlap with the AK8 jet)
-        selection.add('extrab', (j_nbtagM==1))
+        selection.add('extrab', (j_iso_nbtagM==1))
         selection.add('fatjet', (fj_nclean>0))
         selection.add('toptagged', (fj_ntoptagged==1))
         # Jet veto map: an event selection, evaluated on jets with the final energy corrections.

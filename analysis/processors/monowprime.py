@@ -902,8 +902,8 @@ class AnalysisProcessor(processor.ProcessorABC):
         selection.add('isoneM', (e_nloose==0)&(mu_ntight==1)&(mu_nloose==1)&(tau_nloose==0)&(pho_nloose==0))
         selection.add('isoneE', (e_ntight==1)&(e_nloose==1)&(mu_nloose==0)&(tau_nloose==0)&(pho_nloose==0))
         #selection.add('leading_e_pt',(leading_e.pt>40))
-        selection.add('noextrab', (j_nbtagM==0))
-        selection.add('extrab', (j_nbtagM>0))
+        # Exactly one extra b jet (b-tagged AK4 jet that does not overlap with the AK8 jet)
+        selection.add('extrab', (j_nbtagM==1))
         selection.add('fatjet', (fj_nclean>0))
         selection.add('toptagged', (fj_ntoptagged==1))
         # Jet veto map: an event selection, evaluated on jets with the final energy corrections.
@@ -916,13 +916,13 @@ class AnalysisProcessor(processor.ProcessorABC):
         regions = [
             {
                 # Resolved: PLACEHOLDER, only the requirements common to the two categories.
-                'sr': ['iszeroL','noextrab','met_filters','jetvetomap','met_triggers'],
+                'sr': ['iszeroL','extrab','met_filters','jetvetomap','met_triggers'],
                 'tmcr': ['isoneM','extrab','met_filters','jetvetomap','met_triggers'],
                 'tecr': ['isoneE','extrab','met_filters','jetvetomap','singleelectron_triggers','met100'],
             },
             {
                 # Boosted
-                'sr': ['toptagged','fatjet','iszeroL','noextrab','met_filters','jetvetomap','met_triggers'],
+                'sr': ['toptagged','fatjet','iszeroL','extrab','met_filters','jetvetomap','met_triggers'],
                 'tmcr': ['toptagged','isoneM','fatjet','extrab','met_filters','jetvetomap','met_triggers'],
                 'tecr': ['toptagged','isoneE','fatjet','extrab','met_filters','jetvetomap','singleelectron_triggers','met100'],
             },
@@ -1013,7 +1013,7 @@ class AnalysisProcessor(processor.ProcessorABC):
             # region without its b-tag requirements. Unweighted, for every working point of the tagger.
             # Boosted category only, until the resolved selection is implemented
             n = normalize(fj_ntoptaggable, None)
-            cut = selection.all(*[c for c in regions[1][region] if c not in ('noextrab', 'extrab')]) & (n == 1)
+            cut = selection.all(*[c for c in regions[1][region] if c != 'extrab']) & (n == 1)
             jets = j_iso[cut]
             for wp, threshold in btagWPs.items():
                 passbtag = (jets.btagUParTAK4B > threshold)

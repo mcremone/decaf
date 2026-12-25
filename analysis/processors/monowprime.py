@@ -287,6 +287,12 @@ class AnalysisProcessor(processor.ProcessorABC):
                 hist.axis.Integer(0, 2, name='ntoptaggable', label='Top-taggable AK8 jets', underflow=False),
                 storage=hist.storage.Weight(),
             ),
+            'topmass': hist.Hist(
+                hist.axis.StrCategory([], name='region', growth=True),
+                hist.axis.Regular(40,0,400, name='topmass', label=r'Top quark candidate mass [GeV]'),
+                hist.axis.Integer(0, 2, name='ntoptaggable', label='Top-taggable AK8 jets', underflow=False),
+                storage=hist.storage.Weight(),
+            ),
             'mTb': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.Regular(30,0,600, name='mTb', label=r'$m_{T}^{b}$ [GeV]'),
@@ -715,6 +721,17 @@ class AnalysisProcessor(processor.ProcessorABC):
         w_candidate = j_w[:, 0] + j_w[:, 1]
 
         ###
+        # Top quark candidate of the resolved category: the W boson candidate and the b-tagged AK4 jet
+        # closest to it in Delta R. The other b-tagged jets are the extra b jets of the category.
+        # No candidate in events without a W boson candidate or without a b-tagged jet.
+        ###
+
+        j_btagM_ranked = j_btagM[ak.argsort(j_btagM.delta_r(w_candidate), axis=1)]
+        b_top = ak.firsts(j_btagM_ranked)
+        top_candidate = w_candidate + b_top
+        j_extra_btagM = j_btagM_ranked[:, 1:]
+
+        ###
         # Calculate recoil and transverse mass
         ###
 
@@ -1010,6 +1027,7 @@ class AnalysisProcessor(processor.ProcessorABC):
                     'nfjclean':               fj_nclean,
                     'mTb':                    mTb[region],
                     'wmass':                  w_candidate.mass,
+                    'topmass':                top_candidate.mass,
                 }
                 if region in mT:
                     variables['mT']           = mT[region]

@@ -997,8 +997,8 @@ class AnalysisProcessor(processor.ProcessorABC):
             ###
 
             selection.add('recoil_'+region, (u[region].r>250))
-            selection.add('mindphi_'+region, (ak.min(abs(u[region].delta_phi(j_clean.T)), axis=1, mask_identity=False) > 0.5))
-            selection.add('minDphi_'+region, (ak.min(abs(u[region].delta_phi(fj_clean.T)), axis=1, mask_identity=False) > 1.5))
+            selection.add('mindphi_'+region, (ak.min(abs(u[region].delta_phi(j_clean.T)), axis=1, mask_identity=False) > 0.4))
+            selection.add('minDphi_'+region, (ak.min(abs(u[region].delta_phi(fj_clean.T)), axis=1, mask_identity=False) > 0.8))
             selection.add('calo_'+region, ( (abs(calomet.pt - met.pt) / u[region].r) < 0.5))
             regions[region].insert(0, 'recoil_'+region)
             regions[region].insert(3, 'mindphi_'+region)

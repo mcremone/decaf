@@ -617,6 +617,9 @@ class AnalysisProcessor(processor.ProcessorABC):
             & ak.all(fj.metric_table(pho_loose) > 0.8, axis=2)
         )
         fj['isgood'] = isGoodAK8(fj)
+        # Jets on which the top tag is evaluated: the pT range and the soft-drop mass window in which
+        # JME defines the GloParT top-tagging working points (pT > 400 GeV, 90 < mSD < 250 GeV).
+        fj['istoptaggable'] = (fj.pt > 400) & (fj.msd_corr > 90) & (fj.msd_corr < 250)
         fj['T'] = ak.zip(
             {
                 "r": fj.pt,
@@ -632,9 +635,11 @@ class AnalysisProcessor(processor.ProcessorABC):
         fj['TvsQCD'] = probT/(probT+probQCD)
         fj_good = fj[fj.isgood]
         fj_clean = fj_good[fj_good.isclean]
+        fj_toptaggable = fj_clean[fj_clean.istoptaggable]
         fj_ntot = ak.num(fj, axis=1)
         fj_ngood = ak.num(fj_good, axis=1)
         fj_nclean = ak.num(fj_clean, axis=1)
+        fj_ntoptaggable = ak.num(fj_toptaggable, axis=1)
         leading_fj = ak.firsts(fj_clean)
 
         j = events.Jet
@@ -894,20 +899,22 @@ class AnalysisProcessor(processor.ProcessorABC):
         # Jet veto map: an event selection, evaluated on jets with the final energy corrections.
         selection.add('jetvetomap', passJetVetoMap(j, events.Muon, passJetID(j, 'AK4PUPPI_Tight', self._year), self._year))
         selection.add('met100',(met.pt>100))
-        # Top mass window: the one in which JME defines the GloParT top-tagging working points
-        selection.add('topmass',((leading_fj.msd_corr>90)&(leading_fj.msd_corr<250)))
+        # Boosted category: exactly one top-taggable AK8 jet, top-tagged at the loose working point
+        selection.add('boosted', ak.fill_none(
+            (fj_ntoptaggable==1) & (ak.firsts(fj_toptaggable).TvsQCD > self._TvsQCDwp[self._year]), False
+        ))
         selection.add('recoil_qcdcr', (u['qcdcr'].r>250))
         selection.add('mindphi_qcdcr', (ak.min(abs(u['qcdcr'].delta_phi(j_clean.T)), axis=1, mask_identity=False) < 0.1))
         selection.add('minDphi_qcdcr', (ak.min(abs(u['qcdcr'].delta_phi(fj_clean.T)), axis=1, mask_identity=False) > 1.5))
         selection.add('calo_qcdcr', ((abs(calomet.pt - met.pt) / u['qcdcr'].r)<0.5))
 
         regions = {
-            'sr': ['topmass','fatjet','iszeroL','noextrab','met_filters','jetvetomap','met_triggers'],
-            'wmcr': ['topmass','isoneM','fatjet','noextrab','met_filters','jetvetomap','met_triggers'],
-            'tmcr': ['topmass','isoneM','fatjet','extrab','met_filters','jetvetomap','met_triggers'],
-            'wecr': ['topmass','isoneE','fatjet','noextrab','met_filters','jetvetomap','singleelectron_triggers','met100'],
-            'tecr': ['topmass','isoneE','fatjet','extrab','met_filters','jetvetomap','singleelectron_triggers','met100'],
-            'qcdcr': ['recoil_qcdcr','mindphi_qcdcr','minDphi_qcdcr','calo_qcdcr','topmass','fatjet','iszeroL','noextrab','met_filters','jetvetomap','met_triggers'],
+            'sr': ['boosted','fatjet','iszeroL','noextrab','met_filters','jetvetomap','met_triggers'],
+            'wmcr': ['boosted','isoneM','fatjet','noextrab','met_filters','jetvetomap','met_triggers'],
+            'tmcr': ['boosted','isoneM','fatjet','extrab','met_filters','jetvetomap','met_triggers'],
+            'wecr': ['boosted','isoneE','fatjet','noextrab','met_filters','jetvetomap','singleelectron_triggers','met100'],
+            'tecr': ['boosted','isoneE','fatjet','extrab','met_filters','jetvetomap','singleelectron_triggers','met100'],
+            'qcdcr': ['recoil_qcdcr','mindphi_qcdcr','minDphi_qcdcr','calo_qcdcr','boosted','fatjet','iszeroL','noextrab','met_filters','jetvetomap','met_triggers'],
         }
 
         def normalize(val, cut):

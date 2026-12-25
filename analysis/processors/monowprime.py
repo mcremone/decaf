@@ -617,7 +617,8 @@ class AnalysisProcessor(processor.ProcessorABC):
             & ak.all(fj.metric_table(tau_loose) > 0.8, axis=2)
             & ak.all(fj.metric_table(pho_loose) > 0.8, axis=2)
         )
-        fj['isgood'] = isGoodAK8(fj)
+        # Boosted category: the top quark decay products merge into one AK8 jet above about 450 GeV
+        fj['isgood'] = isGoodAK8(fj) & (fj.pt > 450)
         fj['T'] = ak.zip(
             {
                 "r": fj.pt,

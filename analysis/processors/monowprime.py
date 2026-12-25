@@ -281,6 +281,12 @@ class AnalysisProcessor(processor.ProcessorABC):
                 hist.axis.Integer(0, 2, name='ntoptaggable', label='Top-taggable AK8 jets', underflow=False),
                 storage=hist.storage.Weight(),
             ),
+            'wmass': hist.Hist(
+                hist.axis.StrCategory([], name='region', growth=True),
+                hist.axis.Regular(30,0,300, name='wmass', label=r'W candidate mass [GeV]'),
+                hist.axis.Integer(0, 2, name='ntoptaggable', label='Top-taggable AK8 jets', underflow=False),
+                storage=hist.storage.Weight(),
+            ),
             'mTb': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.Regular(30,0,600, name='mTb', label=r'$m_{T}^{b}$ [GeV]'),
@@ -665,6 +671,16 @@ class AnalysisProcessor(processor.ProcessorABC):
         )
         j['isiso'] = ak.all(j.metric_table(leading_fj) > 0.8, axis=2)
         j['isbtagM'] = (j.btagUParTAK4B>btagWPs['medium'])
+        # Quark (u, d, s, c) versus gluon score, from the UParT class probabilities:
+        #   btagUParTAK4QvG = (u+d+s)/(u+d+s+g) and btagUParTAK4CvL = c/(c+u+d+s+g), so that
+        #   1 - (1-QvG)*(1-CvL) = (u+d+s+c)/(u+d+s+c+g).
+        # Charm is included because about half of the hadronic W boson decays are W -> cs.
+        # NanoAOD stores -1 when a score is not defined: those jets get -1 and rank last.
+        j['qvg'] = ak.where(
+            (j.btagUParTAK4QvG >= 0) & (j.btagUParTAK4CvL >= 0),
+            1 - (1 - j.btagUParTAK4QvG)*(1 - j.btagUParTAK4CvL),
+            -1.
+        )
         
         j['T'] = ak.zip(
             {
@@ -686,6 +702,17 @@ class AnalysisProcessor(processor.ProcessorABC):
         j_nbtagM=ak.num(j_btagM, axis=1)
         j_iso_nbtagM=ak.num(j_iso_btagM, axis=1)
         leading_j = ak.firsts(j_clean)
+
+        ###
+        # W boson candidate of the resolved category: the two most quark-like AK4 jets among those that
+        # are not b-tagged. No mass information is used to choose them.
+        # No candidate in events with fewer than two such jets.
+        ###
+
+        j_nonb = j_clean[~j_clean.isbtagM]
+        j_nonb = j_nonb[ak.argsort(j_nonb.qvg, axis=1, ascending=False)]
+        j_w = ak.pad_none(j_nonb, 2, axis=1)
+        w_candidate = j_w[:, 0] + j_w[:, 1]
 
         ###
         # Calculate recoil and transverse mass
@@ -982,6 +1009,7 @@ class AnalysisProcessor(processor.ProcessorABC):
                     'nbtagM':                 j_nbtagM,
                     'nfjclean':               fj_nclean,
                     'mTb':                    mTb[region],
+                    'wmass':                  w_candidate.mass,
                 }
                 if region in mT:
                     variables['mT']           = mT[region]

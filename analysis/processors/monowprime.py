@@ -107,11 +107,8 @@ class AnalysisProcessor(processor.ProcessorABC):
         mc = ('Zto2Nu','WtoLNu','DYto2L','TTto','TBbarQ','TbarBQ','TWminus','TbarWplus','WW','WZ','ZZ','QCD')
         self._samples = {
             'sr':    mc + ('JetMET',),
-            'wmcr':  mc + ('JetMET',),
             'tmcr':  mc + ('JetMET',),
-            'wecr':  mc + ('EGamma',),
             'tecr':  mc + ('EGamma',),
-            'qcdcr': mc + ('JetMET',),
         }
         
         # Trigger paths follow the Run 3 mono-jet analysis (NPS-25-008, AN-2023/206,
@@ -617,6 +614,9 @@ class AnalysisProcessor(processor.ProcessorABC):
             & ak.all(fj.metric_table(pho_loose) > 0.8, axis=2)
         )
         fj['isgood'] = isGoodAK8(fj)
+        # Jets on which the top tag is evaluated: the pT range and the soft-drop mass window in which
+        # JME defines the GloParT top-tagging working points (pT > 400 GeV, 90 < mSD < 250 GeV).
+        fj['istoptaggable'] = (fj.pt > 400) & (fj.msd_corr > 90) & (fj.msd_corr < 250)
         fj['T'] = ak.zip(
             {
                 "r": fj.pt,
@@ -630,12 +630,18 @@ class AnalysisProcessor(processor.ProcessorABC):
         probQCD=fj.globalParT3_QCD
         probT=fj.globalParT3_TopbWqq+fj.globalParT3_TopbWq
         fj['TvsQCD'] = probT/(probT+probQCD)
+        # Top tag: loose working point (5% QCD mistag rate)
+        fj['istoptagged'] = (fj.TvsQCD > self._TvsQCDwp[self._year])
         fj_good = fj[fj.isgood]
         fj_clean = fj_good[fj_good.isclean]
+        fj_toptaggable = fj_clean[fj_clean.istoptaggable]
+        fj_toptagged = fj_toptaggable[fj_toptaggable.istoptagged]
         fj_ntot = ak.num(fj, axis=1)
         fj_ngood = ak.num(fj_good, axis=1)
         fj_nclean = ak.num(fj_clean, axis=1)
-        leading_fj = ak.firsts(fj_clean)
+        fj_ntoptaggable = ak.num(fj_toptaggable, axis=1)
+        fj_ntoptagged = ak.num(fj_toptagged, axis=1)
+        leading_fj = ak.firsts(fj_toptaggable)
 
         j = events.Jet
         # Jets carry the final energy corrections here (see process). Pileup jet ID: placeholder, no 2024 working point yet.
@@ -674,17 +680,12 @@ class AnalysisProcessor(processor.ProcessorABC):
 
         u = {
             'sr'    : met,
-            'wecr'  : met+leading_e.T,
             'tecr'  : met+leading_e.T,
-            'wmcr'  : met+leading_mu.T,
             'tmcr'  : met+leading_mu.T,
-            'qcdcr' : met,
         }
 
         mT = {
-            'wecr'  : np.sqrt(2*leading_e.pt*met.pt*(1-np.cos(met.delta_phi(leading_e.T)))),
             'tecr'  : np.sqrt(2*leading_e.pt*met.pt*(1-np.cos(met.delta_phi(leading_e.T)))),
-            'wmcr'  : np.sqrt(2*leading_mu.pt*met.pt*(1-np.cos(met.delta_phi(leading_mu.T)))),
             'tmcr'  : np.sqrt(2*leading_mu.pt*met.pt*(1-np.cos(met.delta_phi(leading_mu.T)))) 
         }
 
@@ -742,11 +743,8 @@ class AnalysisProcessor(processor.ProcessorABC):
            
             trig = {
                 'sr':   get_met_trig_weight(self._year, met.pt),
-                'wmcr': get_met_trig_weight(self._year, u['wmcr'].r),
                 'tmcr': get_met_trig_weight(self._year, u['tmcr'].r),
-                'wecr': get_ele_trig_weight(self._year, leading_e.eta+leading_e.deltaEtaSC, leading_e.pt),
                 'tecr': get_ele_trig_weight(self._year, leading_e.eta+leading_e.deltaEtaSC, leading_e.pt),
-                'qcdcr': get_met_trig_weight(self._year, met.pt),
             }
 
             ### 
@@ -755,11 +753,8 @@ class AnalysisProcessor(processor.ProcessorABC):
 
             ids ={
                 'sr':  np.ones(len(events), dtype='float'),
-                'wmcr': leading_mu.id_sf,
                 'tmcr': leading_mu.id_sf,
-                'wecr': leading_e.id_sf,
                 'tecr': leading_e.id_sf,
-                'qcdcr': np.ones(len(events), dtype='float'),
             }
            
             ###
@@ -768,11 +763,8 @@ class AnalysisProcessor(processor.ProcessorABC):
                                                   
             reco = {
                 'sr': np.ones(len(events), dtype='float'),
-                'wmcr': np.ones(len(events), dtype='float'),
                 'tmcr': np.ones(len(events), dtype='float'),
-                'wecr': leading_e.reco_sf,
                 'tecr': leading_e.reco_sf,
-                'qcdcr': np.ones(len(events), dtype='float'),
             }
 
             ###
@@ -782,11 +774,8 @@ class AnalysisProcessor(processor.ProcessorABC):
             '''
             isolation = {
                 'sr': np.ones(len(events), dtype='float'),
-                'wmcr': leading_mu.iso_sf,
                 'tmcr': leading_mu.iso_sf,
-                'wecr': np.ones(len(events), dtype='float'),
                 'tecr': np.ones(len(events), dtype='float'),
-                'qcdcr': np.ones(len(events), dtype='float'),
             }
             '''
 
@@ -890,24 +879,19 @@ class AnalysisProcessor(processor.ProcessorABC):
         #selection.add('leading_e_pt',(leading_e.pt>40))
         selection.add('noextrab', (j_nbtagM==0))
         selection.add('extrab', (j_nbtagM>0))
-        selection.add('fatjet', (fj_nclean>0))
+        # Boosted category: exactly one top-taggable AK8 jet ('fatjet'), which is top-tagged ('toptagged').
+        # 'nofatjet' is for the resolved category, not implemented yet.
+        selection.add('fatjet', (fj_nclean>0)&(fj_ntoptaggable==1))
+        selection.add('toptagged', (fj_ntoptagged==1))
+        selection.add('nofatjet', (fj_ntoptaggable==0))
         # Jet veto map: an event selection, evaluated on jets with the final energy corrections.
         selection.add('jetvetomap', passJetVetoMap(j, events.Muon, passJetID(j, 'AK4PUPPI_Tight', self._year), self._year))
         selection.add('met100',(met.pt>100))
-        # Top mass window: the one in which JME defines the GloParT top-tagging working points
-        selection.add('topmass',((leading_fj.msd_corr>90)&(leading_fj.msd_corr<250)))
-        selection.add('recoil_qcdcr', (u['qcdcr'].r>250))
-        selection.add('mindphi_qcdcr', (ak.min(abs(u['qcdcr'].delta_phi(j_clean.T)), axis=1, mask_identity=False) < 0.1))
-        selection.add('minDphi_qcdcr', (ak.min(abs(u['qcdcr'].delta_phi(fj_clean.T)), axis=1, mask_identity=False) > 1.5))
-        selection.add('calo_qcdcr', ((abs(calomet.pt - met.pt) / u['qcdcr'].r)<0.5))
 
         regions = {
-            'sr': ['topmass','fatjet','iszeroL','noextrab','met_filters','jetvetomap','met_triggers'],
-            'wmcr': ['topmass','isoneM','fatjet','noextrab','met_filters','jetvetomap','met_triggers'],
-            'tmcr': ['topmass','isoneM','fatjet','extrab','met_filters','jetvetomap','met_triggers'],
-            'wecr': ['topmass','isoneE','fatjet','noextrab','met_filters','jetvetomap','singleelectron_triggers','met100'],
-            'tecr': ['topmass','isoneE','fatjet','extrab','met_filters','jetvetomap','singleelectron_triggers','met100'],
-            'qcdcr': ['recoil_qcdcr','mindphi_qcdcr','minDphi_qcdcr','calo_qcdcr','topmass','fatjet','iszeroL','noextrab','met_filters','jetvetomap','met_triggers'],
+            'sr': ['toptagged','fatjet','iszeroL','noextrab','met_filters','jetvetomap','met_triggers'],
+            'tmcr': ['toptagged','isoneM','fatjet','extrab','met_filters','jetvetomap','met_triggers'],
+            'tecr': ['toptagged','isoneE','fatjet','extrab','met_filters','jetvetomap','singleelectron_triggers','met100'],
         }
 
         def normalize(val, cut):
@@ -1012,17 +996,16 @@ class AnalysisProcessor(processor.ProcessorABC):
             # Adding recoil and minDPhi requirements
             ###
 
-            if 'qcd' not in region:
-                selection.add('recoil_'+region, (u[region].r>250))
-                selection.add('mindphi_'+region, (ak.min(abs(u[region].delta_phi(j_clean.T)), axis=1, mask_identity=False) > 0.5))
-                selection.add('minDphi_'+region, (ak.min(abs(u[region].delta_phi(fj_clean.T)), axis=1, mask_identity=False) > 1.5))
-                selection.add('calo_'+region, ( (abs(calomet.pt - met.pt) / u[region].r) < 0.5))
-                regions[region].insert(0, 'recoil_'+region)
-                regions[region].insert(3, 'mindphi_'+region)
-                regions[region].insert(4, 'minDphi_'+region)
-                regions[region].insert(5, 'calo_'+region)
-                if region in mT:
-                    selection.add('mT_'+region, (mT[region]<150))
+            selection.add('recoil_'+region, (u[region].r>250))
+            selection.add('mindphi_'+region, (ak.min(abs(u[region].delta_phi(j_clean.T)), axis=1, mask_identity=False) > 0.4))
+            selection.add('minDphi_'+region, (ak.min(abs(u[region].delta_phi(fj_clean.T)), axis=1, mask_identity=False) > 0.8))
+            selection.add('calo_'+region, ( (abs(calomet.pt - met.pt) / u[region].r) < 0.5))
+            regions[region].insert(0, 'recoil_'+region)
+            regions[region].insert(3, 'mindphi_'+region)
+            regions[region].insert(4, 'minDphi_'+region)
+            regions[region].insert(5, 'calo_'+region)
+            if region in mT:
+                selection.add('mT_'+region, (mT[region]<150))
 
             if self._mode == 'btag':
                 # Signal regions only: the control region requirements do not change the jet kinematics

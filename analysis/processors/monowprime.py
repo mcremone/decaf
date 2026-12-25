@@ -107,9 +107,7 @@ class AnalysisProcessor(processor.ProcessorABC):
         mc = ('Zto2Nu','WtoLNu','DYto2L','TTto','TBbarQ','TbarBQ','TWminus','TbarWplus','WW','WZ','ZZ','QCD')
         self._samples = {
             'sr':    mc + ('JetMET',),
-            'wmcr':  mc + ('JetMET',),
             'tmcr':  mc + ('JetMET',),
-            'wecr':  mc + ('EGamma',),
             'tecr':  mc + ('EGamma',),
             'qcdcr': mc + ('JetMET',),
         }
@@ -683,17 +681,13 @@ class AnalysisProcessor(processor.ProcessorABC):
 
         u = {
             'sr'    : met,
-            'wecr'  : met+leading_e.T,
             'tecr'  : met+leading_e.T,
-            'wmcr'  : met+leading_mu.T,
             'tmcr'  : met+leading_mu.T,
             'qcdcr' : met,
         }
 
         mT = {
-            'wecr'  : np.sqrt(2*leading_e.pt*met.pt*(1-np.cos(met.delta_phi(leading_e.T)))),
             'tecr'  : np.sqrt(2*leading_e.pt*met.pt*(1-np.cos(met.delta_phi(leading_e.T)))),
-            'wmcr'  : np.sqrt(2*leading_mu.pt*met.pt*(1-np.cos(met.delta_phi(leading_mu.T)))),
             'tmcr'  : np.sqrt(2*leading_mu.pt*met.pt*(1-np.cos(met.delta_phi(leading_mu.T)))) 
         }
 
@@ -751,9 +745,7 @@ class AnalysisProcessor(processor.ProcessorABC):
            
             trig = {
                 'sr':   get_met_trig_weight(self._year, met.pt),
-                'wmcr': get_met_trig_weight(self._year, u['wmcr'].r),
                 'tmcr': get_met_trig_weight(self._year, u['tmcr'].r),
-                'wecr': get_ele_trig_weight(self._year, leading_e.eta+leading_e.deltaEtaSC, leading_e.pt),
                 'tecr': get_ele_trig_weight(self._year, leading_e.eta+leading_e.deltaEtaSC, leading_e.pt),
                 'qcdcr': get_met_trig_weight(self._year, met.pt),
             }
@@ -764,9 +756,7 @@ class AnalysisProcessor(processor.ProcessorABC):
 
             ids ={
                 'sr':  np.ones(len(events), dtype='float'),
-                'wmcr': leading_mu.id_sf,
                 'tmcr': leading_mu.id_sf,
-                'wecr': leading_e.id_sf,
                 'tecr': leading_e.id_sf,
                 'qcdcr': np.ones(len(events), dtype='float'),
             }
@@ -777,9 +767,7 @@ class AnalysisProcessor(processor.ProcessorABC):
                                                   
             reco = {
                 'sr': np.ones(len(events), dtype='float'),
-                'wmcr': np.ones(len(events), dtype='float'),
                 'tmcr': np.ones(len(events), dtype='float'),
-                'wecr': leading_e.reco_sf,
                 'tecr': leading_e.reco_sf,
                 'qcdcr': np.ones(len(events), dtype='float'),
             }
@@ -791,9 +779,7 @@ class AnalysisProcessor(processor.ProcessorABC):
             '''
             isolation = {
                 'sr': np.ones(len(events), dtype='float'),
-                'wmcr': leading_mu.iso_sf,
                 'tmcr': leading_mu.iso_sf,
-                'wecr': np.ones(len(events), dtype='float'),
                 'tecr': np.ones(len(events), dtype='float'),
                 'qcdcr': np.ones(len(events), dtype='float'),
             }
@@ -914,9 +900,7 @@ class AnalysisProcessor(processor.ProcessorABC):
 
         regions = {
             'sr': ['toptagged','fatjet','iszeroL','noextrab','met_filters','jetvetomap','met_triggers'],
-            'wmcr': ['toptagged','isoneM','fatjet','noextrab','met_filters','jetvetomap','met_triggers'],
             'tmcr': ['toptagged','isoneM','fatjet','extrab','met_filters','jetvetomap','met_triggers'],
-            'wecr': ['toptagged','isoneE','fatjet','noextrab','met_filters','jetvetomap','singleelectron_triggers','met100'],
             'tecr': ['toptagged','isoneE','fatjet','extrab','met_filters','jetvetomap','singleelectron_triggers','met100'],
             'qcdcr': ['recoil_qcdcr','mindphi_qcdcr','minDphi_qcdcr','calo_qcdcr','toptagged','fatjet','iszeroL','noextrab','met_filters','jetvetomap','met_triggers'],
         }

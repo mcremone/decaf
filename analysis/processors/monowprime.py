@@ -293,6 +293,12 @@ class AnalysisProcessor(processor.ProcessorABC):
                 hist.axis.Integer(0, 2, name='ntoptaggable', label='Top-taggable AK8 jets', underflow=False),
                 storage=hist.storage.Weight(),
             ),
+            'mWprime': hist.Hist(
+                hist.axis.StrCategory([], name='region', growth=True),
+                hist.axis.Regular(50,0,2500, name='mWprime', label=r"W' candidate mass [GeV]"),
+                hist.axis.Integer(0, 2, name='ntoptaggable', label='Top-taggable AK8 jets', underflow=False),
+                storage=hist.storage.Weight(),
+            ),
             'mTb': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.Regular(30,0,600, name='mTb', label=r'$m_{T}^{b}$ [GeV]'),
@@ -732,6 +738,25 @@ class AnalysisProcessor(processor.ProcessorABC):
         j_extra_btagM = j_btagM_ranked[:, 1:]
 
         ###
+        # W' boson candidate: the top quark candidate and the leading extra b jet.
+        # Resolved (0 top-taggable AK8 jets): the top quark candidate built from AK4 jets and the leading
+        # b-tagged AK4 jet not used in it.
+        # Boosted: the top-taggable AK8 jet and the leading b-tagged AK4 jet that does not overlap with it.
+        # -1 in events without a top quark candidate or without an extra b jet.
+        ###
+
+        def get_mWprime(top, bjets):
+            leading = ak.argmax(bjets.pt, axis=1, keepdims=True)
+            b = ak.firsts(bjets[leading])
+            return ak.fill_none((top + b).mass, -1.)
+
+        mWprime = ak.where(
+            fj_ntoptaggable==0,
+            get_mWprime(top_candidate, j_extra_btagM),
+            get_mWprime(leading_fj, j_iso_btagM)
+        )
+
+        ###
         # Calculate recoil and transverse mass
         ###
 
@@ -1031,6 +1056,7 @@ class AnalysisProcessor(processor.ProcessorABC):
                     'nbtagM':                 j_nbtagM,
                     'nfjclean':               fj_nclean,
                     'mTb':                    mTb[region],
+                    'mWprime':                mWprime,
                     'wmass':                  w_candidate.mass,
                     'topmass':                top_candidate.mass,
                 }

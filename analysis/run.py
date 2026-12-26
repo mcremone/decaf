@@ -11,14 +11,23 @@ import uproot
 
 import numpy as np
 from coffea import processor
+from coffea.nanoevents import NanoAODSchema
 from coffea.util import load, save
-from libs.mycoffea import CustomNanoAODSchema, AK15SubJet, AK15Jet
 
 import warnings
 warnings.filterwarnings("ignore")
 
 def run(processor_instance, samplefiles):
     fileslice = slice(None)
+    if options.executor == 'dask':
+        from dask.distributed import Client
+        executor = processor.DaskExecutor(client=Client(options.scheduler))
+    else:
+        executor = processor.FuturesExecutor(workers=options.workers)
+    runner = processor.Runner(executor=executor,
+                              schema=NanoAODSchema,
+                              skipbadfiles=True,
+                              )
     for dataset, info in samplefiles.items():
         filelist = {}
         if options.dataset:
@@ -30,15 +39,11 @@ def run(processor_instance, samplefiles):
         filelist[dataset] = files
     
         tstart = time.time()
-        output = processor.run_uproot_job(filelist,
-                                          'Events',
-                                          processor_instance=processor_instance,
-                                          executor=processor.futures_executor,
-                                          executor_args={'schema': CustomNanoAODSchema, 
-                                                         'workers': options.workers,
-                                                         'skipbadfiles': True,}
-                                          ) 
-        
+        output = runner(filelist,
+                        treename='Events',
+                        processor_instance=processor_instance,
+                        )
+
         os.system("mkdir -p hists/"+options.processor)
         save(output,'hists/'+options.processor+'/'+dataset+'.futures')        
         dt = time.time() - tstart
@@ -50,6 +55,8 @@ if __name__ == '__main__':
     parser.add_option('-p', '--processor', help='processor', dest='processor')
     parser.add_option('-m', '--metadata', help='metadata', dest='metadata')
     parser.add_option('-d', '--dataset', help='dataset', dest='dataset')
+    parser.add_option('-e', '--executor', help="'futures' (default, local processes) or 'dask' (the cluster of the analysis facility)", dest='executor', default='futures')
+    parser.add_option('-s', '--scheduler', help='Address of the Dask scheduler', dest='scheduler', default='tls://localhost:8786')
     parser.add_option('-w', '--workers', help='Number of workers to use for multi-worker executors (e.g. futures or condor)', dest='workers', type=int, default=8)
     (options, args) = parser.parse_args()
     

@@ -425,8 +425,25 @@ class AnalysisProcessor(processor.ProcessorABC):
                 shifts.append(({**nominal, "Muon": muons}, 'muon_resolutionDown'))
 
             ###
-            # Theory variations: LHEScaleWeight, PSWeight and LHEPdfWeight hold, for each event, the
-            # ratio of the varied generator weight to the nominal one. Samples without them are skipped.
+            # Theory variations, in simulation only (this block is inside "not isData" above; data has no genWeight).
+            # LHEScaleWeight, PSWeight and LHEPdfWeight hold, for each event, the ratio of the varied
+            # generator weight to the nominal one. Samples without them are skipped.
+            #
+            # How the entries of each group are combined, and where the prescription comes from:
+            # - Scale: muR and muF are varied by factors of 0.5 and 2, leaving out the two combinations in which
+            #   they move in opposite directions (seven-point variation), and the envelope is taken.
+            #   arXiv:1810.01996, Sec. 2; arXiv:2108.01089, Eq. (12) (envelope, bin by bin for histograms).
+            # - Parton shower: initial- and final-state radiation are independent sources, each varied up and down.
+            #   arXiv:1605.08352 (automated parton-shower variations in Pythia 8).
+            # - PDF: the differences of the 100 Hessian members from the nominal are summed in quadrature.
+            #   PDF4LHC15, arXiv:1510.03865, Sec. 6.2 (master formula for Hessian sets).
+            # - alpha_S: half the difference of the two alpha_S members, Eq. (27) of arXiv:1510.03865, summed in
+            #   quadrature with the PDF uncertainty, Eq. (28). Quadrature is exact for Hessian sets:
+            #   arXiv:1004.4624, arXiv:2106.10289, Eq. (5).
+            # These prescriptions apply to an observable (here, each bin of the template). The scale envelope and
+            # the PDF and alpha_S sum are taken here for each event, which gives variations at least as large.
+            # To be checked on the 2024 samples: that the PDF set is Hessian, and the alpha_S values of members
+            # 101 and 102 (arXiv:1510.03865 uses 0.1165 and 0.1195; Eqs. (29)-(30) rescale for other values).
             ###
 
             # Renormalisation and factorisation scales: envelope of the seven-point variation.
@@ -475,7 +492,7 @@ class AnalysisProcessor(processor.ProcessorABC):
             if shift_name is None and not isData:
                 output['sumw'] = ak.sum(events.genWeight)
             # In a theory variation genWeight is the varied one: its sum normalises that variation
-            if shift_name in ('scaleUp', 'scaleDown', 'ISRUp', 'ISRDown', 'FSRUp', 'FSRDown', 'pdfUp', 'pdfDown'):
+            if not isData and shift_name in ('scaleUp', 'scaleDown', 'ISRUp', 'ISRDown', 'FSRUp', 'FSRDown', 'pdfUp', 'pdfDown'):
                 output['sumw_theory'][shift_name] = float(ak.sum(events.genWeight))
 
         ###

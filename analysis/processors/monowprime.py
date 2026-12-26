@@ -814,8 +814,6 @@ class AnalysisProcessor(processor.ProcessorABC):
             
             gen = events.GenPart
 
-            gen['isb'] = (abs(gen.pdgId)==5)&gen.hasFlags(['fromHardProcess', 'isLastCopy'])
-            gen['isc'] = (abs(gen.pdgId)==4)&gen.hasFlags(['fromHardProcess', 'isLastCopy'])
             # No top-pT reweighting of ttbar: for searches with ttbar as a background the TOP PAG asks
             # to compare data and simulation in a ttbar-enriched control region first, and not to apply
             # its reweighting functions by default (https://twiki.cern.ch/twiki/bin/view/CMS/TopPtReweighting,

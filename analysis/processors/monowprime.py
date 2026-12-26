@@ -134,7 +134,8 @@ class AnalysisProcessor(processor.ProcessorABC):
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.StrCategory([], name='systematic', growth=True),
                 hist.axis.Variable([250,310,370,470,590,840,1020,1250,3000], name='recoil', label=r'$U$ [GeV]'),
-                hist.axis.Regular(15, 150, 1850, name='mWprime', label=r"W' candidate mass [GeV]"),
+                # 50 GeV bins from 150 GeV to 1 TeV, 250 GeV bins from 1 to 3.25 TeV
+                hist.axis.Variable([150,200,250,300,350,400,450,500,550,600,650,700,750,800,850,900,950,1000,1250,1500,1750,2000,2250,2500,2750,3000,3250], name='mWprime', label=r"W' candidate mass [GeV]"),
                 hist.axis.Integer(0, 2, name='ntoptaggable', label='Top-taggable AK8 jets', underflow=False),
                 storage=hist.storage.Weight(),
             ),

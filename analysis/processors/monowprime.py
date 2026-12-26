@@ -15,6 +15,7 @@ from coffea.nanoevents.methods import vector
 import gzip
 import glob
 import os
+import correctionlib
 
 def update(events, collections):
     """Return a shallow copy of events array with some collections swapped out"""
@@ -53,7 +54,10 @@ class AnalysisProcessor(processor.ProcessorABC):
                 ]
     }
 
-    def __init__(self, year, xsec, corrections, ids, common, mode='analysis'):
+    def __init__(self, year, xsec, corrections, ids, common, mode='analysis', name=''):
+
+        # name: the name given to the processors (option -n). In 'analysis' mode, the output of the
+        # 'btag' mode is read from hists/btageff_monowprime<name>/.
 
         # mode 'analysis': templates and control histograms, with the b-tagging event weight.
         # mode 'btag':     b-tagging efficiency maps only (simulation, nominal collections, no event
@@ -124,13 +128,60 @@ class AnalysisProcessor(processor.ProcessorABC):
             year: wps['loose'] for year, wps in self._common['toptagWPs']['glopart3'].items()
         }
 
-        # b-tagging scale factors and efficiency maps of all the datasets. Created here, so that the file
-        # with the maps is read once, when the processor is created, and its content is pickled with the
-        # processor. Not needed in 'btag' mode, which is the one producing the maps. The file is written
-        # at the end of this script from the output of the 'btag' mode: one map per dataset and category,
-        # named '<dataset>_resolved' and '<dataset>_boosted'.
+        # b-tagging efficiency maps of this analysis, made here from the output of the 'btag' mode (one file
+        # per dataset, written by run.py): for each dataset and category, the fraction of jets passing each
+        # working point, by hadron flavour, |eta| and pT. Read once, when the processor is created, so that
+        # the maps are pickled with the processor. Not needed in 'btag' mode, which is the one producing them.
+        # Format of the BTV example (see BTagCorrector in corrections.py): one correctionlib correction per
+        # map, with inputs working point (L, M, ...), hadron flavour (0, 4, 5), |eta| and pT. Empty bins
+        # get efficiency 0. The signal regions filled in 'btag' mode are added together.
         if self._mode == 'analysis':
-            self._btag = self._corrections['get_btag_weight']('upartak4', self._year, 'medium')
+            wp_names = {'loose': 'L', 'medium': 'M', 'tight': 'T', 'xtight': 'XT', 'xxtight': 'XXT'}
+            maps = []
+            for filename in glob.glob('hists/btageff_monowprime'+name+'/*.futures'):
+                dataset = os.path.basename(filename).replace('.futures', '')
+                histogram = load(filename)['btageff'][{'region': sum}]
+                for category, ntoptaggable in [('resolved', 0), ('boosted', 1)]:
+                    btag = histogram[{'ntoptaggable': hist.loc(ntoptaggable)}]
+                    pt_edges = [float(x) for x in btag.axes['pt'].edges]
+                    abseta_edges = [float(x) for x in btag.axes['abseta'].edges]
+                    wp_content = []
+                    for wp in btag.axes['wp']:
+                        flav_content = []
+                        for flav in [0, 4, 5]:
+                            passed = btag[{'wp': wp, 'btag': 'pass', 'flavor': hist.loc(flav)}].values()
+                            total = btag[{'wp': wp, 'btag': sum, 'flavor': hist.loc(flav)}].values()
+                            eff = np.where(total > 0, passed/np.maximum(total, 1e-12), 0.)   # axes: pt, abseta
+                            abseta_content = [
+                                {"nodetype": "binning", "input": "pt", "edges": pt_edges, "flow": "clamp",
+                                 "content": [float(eff[ipt, ieta]) for ipt in range(len(pt_edges)-1)]}
+                                for ieta in range(len(abseta_edges)-1)
+                            ]
+                            flav_content.append({"key": flav, "value": {
+                                "nodetype": "binning", "input": "abseta", "edges": abseta_edges, "flow": "clamp",
+                                "content": abseta_content}})
+                        wp_content.append({"key": wp_names[wp], "value": {"nodetype": "category", "input": "flav", "content": flav_content}})
+                    maps.append({
+                        "version": 1,
+                        "name": dataset+'_'+category,
+                        "inputs": [
+                            {"name": "wp", "type": "string"},
+                            {"name": "flav", "type": "int"},
+                            {"name": "abseta", "type": "real"},
+                            {"name": "pt", "type": "real"},
+                        ],
+                        "output": {"name": "efficiency", "type": "real"},
+                        "data": {"nodetype": "category", "input": "wp", "content": wp_content},
+                    })
+            evaluator = correctionlib.CorrectionSet.from_string(json.dumps({
+                "schema_version": 2,
+                "description": "MC b-tagging efficiency maps, one per dataset and category",
+                "corrections": maps,
+            }))
+            efficiency_maps = {m['name']: evaluator[m['name']] for m in maps}
+
+            # b-tagging scale factors and event weight, with the maps above
+            self._btag = self._corrections['get_btag_weight']('upartak4', self._year, 'medium', efficiency_maps)
 
         self.make_btag_output = lambda: {
             'btageff': hist.Hist(
@@ -1221,23 +1272,13 @@ if __name__ == '__main__':
     ids         = load('data/ids.coffea')
     common      = load('data/common.coffea')
 
-    if options.mode == 'analysis':
-        # b-tagging efficiency maps: the output of the 'btag' mode (one file per dataset, written by run.py)
-        # is put in the form BTagCorrector reads, one histogram per dataset and category.
-        btageff = {}
-        for filename in glob.glob('hists/btageff_monowprime'+options.name+'/*.futures'):
-            dataset = os.path.basename(filename).replace('.futures', '')
-            histogram = load(filename)['btageff']
-            btageff[dataset+'_resolved'] = histogram[{'ntoptaggable': hist.loc(0)}]
-            btageff[dataset+'_boosted']  = histogram[{'ntoptaggable': hist.loc(1)}]
-        save({'btageff': btageff}, 'hists/btageff'+options.year+'.merged')
-
     processor_instance=AnalysisProcessor(year=options.year,
                                          xsec=xsec,
                                          corrections=corrections,
                                          ids=ids,
                                          common=common,
-                                         mode=options.mode)
+                                         mode=options.mode,
+                                         name=options.name)
 
     name = 'monowprime'+options.name
     if options.mode == 'btag': name = 'btageff_'+name

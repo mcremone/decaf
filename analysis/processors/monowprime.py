@@ -15,7 +15,6 @@ from coffea.nanoevents.methods import vector
 import gzip
 import glob
 import os
-import correctionlib
 
 def update(events, collections):
     """Return a shallow copy of events array with some collections swapped out"""
@@ -173,15 +172,9 @@ class AnalysisProcessor(processor.ProcessorABC):
                         "output": {"name": "efficiency", "type": "real"},
                         "data": {"nodetype": "category", "input": "wp", "content": wp_content},
                     })
-            evaluator = correctionlib.CorrectionSet.from_string(json.dumps({
-                "schema_version": 2,
-                "description": "MC b-tagging efficiency maps, one per dataset and category",
-                "corrections": maps,
-            }))
-            efficiency_maps = {m['name']: evaluator[m['name']] for m in maps}
 
             # b-tagging scale factors and event weight, with the maps above
-            self._btag = self._corrections['get_btag_weight']('upartak4', self._year, 'medium', efficiency_maps)
+            self._btag = self._corrections['get_btag_weight']('upartak4', self._year, 'medium', maps)
 
         self.make_btag_output = lambda: {
             'btageff': hist.Hist(

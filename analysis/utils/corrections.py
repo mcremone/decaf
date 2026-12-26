@@ -288,11 +288,12 @@ btag_sf_evaluator = {
 class BTagCorrector:
 
     # To be created once, when the processor is created (not for every chunk of events).
-    # efficiency_maps: the b-tagging efficiencies in simulation, a dictionary of correctionlib corrections
-    # with inputs working point (L, M, ...), hadron flavour (0, 4, 5), |eta| and pT, as checked by
-    # validate_efficiency_map. BTV asks for efficiencies derived in the phase space of each analysis,
-    # so the maps are made by the analysis processor and handed over here; the keys are its choice.
-    def __init__(self, tagger, year, workingpoint, efficiency_maps):
+    # maps: the b-tagging efficiencies in simulation, a list of corrections in the correctionlib format
+    # (one dictionary per map), with inputs working point (L, M, ...), hadron flavour (0, 4, 5), |eta|
+    # and pT, as checked by validate_efficiency_map. BTV asks for efficiencies derived in the phase space
+    # of each analysis, so the maps are made by the analysis processor and handed over here; their
+    # names are its choice.
+    def __init__(self, tagger, year, workingpoint, maps):
         self._year = year
 
         wp = {}
@@ -309,7 +310,12 @@ class BTagCorrector:
         # Scale factors, loaded above
         self.sf = btag_sf_evaluator[year]
 
-        self._eff = efficiency_maps
+        evaluator = correctionlib.CorrectionSet.from_string(json.dumps({
+            "schema_version": 2,
+            "description": "MC b-tagging efficiency maps",
+            "corrections": maps,
+        }))
+        self._eff = {m['name']: evaluator[m['name']] for m in maps}
 
     # One efficiency map, to hand to compute_btag_event_weight_multi_wp
     def eff(self, key):

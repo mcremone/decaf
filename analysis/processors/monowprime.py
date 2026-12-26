@@ -127,16 +127,15 @@ class AnalysisProcessor(processor.ProcessorABC):
             year: wps['loose'] for year, wps in self._common['toptagWPs']['glopart3'].items()
         }
 
-        # Output of the 'btag' mode (one file per dataset, written by run.py): the histograms with the jets
-        # passing and failing each b-tagging working point. Read here, once, when the processor is created,
+        # Output of the 'btag' mode (one file per dataset, written by run.py): the b-tagging efficiency
+        # maps of the two categories, made in postprocess. Read here, once, when the processor is created,
         # so that they are pickled with the processor and no file is read while the events are processed.
-        # The efficiency maps of each category are made from them in process_shift.
         # Not needed in 'btag' mode, which is the one producing these files.
         if self._mode == 'analysis':
-            self._btageff = {}
+            self._btagmaps = {}
             for filename in glob.glob('hists/btageff_monowprime'+name+'/*.futures'):
                 dataset = os.path.basename(filename).replace('.futures', '')
-                self._btageff[dataset] = load(filename)['btageff']
+                self._btagmaps[dataset] = load(filename)['maps']
 
         self.make_btag_output = lambda: {
             'btageff': hist.Hist(
@@ -915,54 +914,12 @@ class AnalysisProcessor(processor.ProcessorABC):
             # AK4 b-tagging weights
             ###
 
-            ###
-            # b-tagging efficiency maps of this dataset, one for each category: the fraction of jets passing
-            # each working point, by hadron flavour, |eta| and pT, in the events with 0 (resolved) and 1
-            # (boosted) top-taggable AK8 jets. Format of the BTV example (see BTagCorrector in corrections.py):
-            # inputs working point (L, M, ...), hadron flavour (0, 4, 5), |eta| and pT. Empty bins get
-            # efficiency 0. The signal regions filled in 'btag' mode are added together.
-            ###
-
-            wp_names = {'loose': 'L', 'medium': 'M', 'tight': 'T', 'xtight': 'XT', 'xxtight': 'XXT'}
-            maps = {}
-            for category, ntoptaggable in [('resolved', 0), ('boosted', 1)]:
-                btageff = self._btageff[dataset][{'region': sum, 'ntoptaggable': hist.loc(ntoptaggable)}]
-                pt_edges = [float(x) for x in btageff.axes['pt'].edges]
-                abseta_edges = [float(x) for x in btageff.axes['abseta'].edges]
-                wp_content = []
-                for wp in btageff.axes['wp']:
-                    flav_content = []
-                    for flav in [0, 4, 5]:
-                        passed = btageff[{'wp': wp, 'btag': 'pass', 'flavor': hist.loc(flav)}].values()
-                        total = btageff[{'wp': wp, 'btag': sum, 'flavor': hist.loc(flav)}].values()
-                        eff = np.where(total > 0, passed/np.maximum(total, 1e-12), 0.)   # axes: pt, abseta
-                        abseta_content = [
-                            {"nodetype": "binning", "input": "pt", "edges": pt_edges, "flow": "clamp",
-                             "content": [float(eff[ipt, ieta]) for ipt in range(len(pt_edges)-1)]}
-                            for ieta in range(len(abseta_edges)-1)
-                        ]
-                        flav_content.append({"key": flav, "value": {
-                            "nodetype": "binning", "input": "abseta", "edges": abseta_edges, "flow": "clamp",
-                            "content": abseta_content}})
-                    wp_content.append({"key": wp_names[wp], "value": {"nodetype": "category", "input": "flav", "content": flav_content}})
-                maps[category] = [{
-                    "version": 1,
-                    "name": category,
-                    "inputs": [
-                        {"name": "wp", "type": "string"},
-                        {"name": "flav", "type": "int"},
-                        {"name": "abseta", "type": "real"},
-                        {"name": "pt", "type": "real"},
-                    ],
-                    "output": {"name": "efficiency", "type": "real"},
-                    "data": {"nodetype": "category", "input": "wp", "content": wp_content},
-                }]
-
             # Event weight from the BTV scale factors and the simulated efficiencies, for all the jets whose
             # b-tag decision is used: all clean jets in the resolved category, the jets away from the
             # top-taggable AK8 jet in the boosted one. b/c and light-flavour scale factors are varied separately.
-            btag_resolved = self._corrections['get_btag_weight']('upartak4', self._year, 'medium', maps['resolved'])
-            btag_boosted  = self._corrections['get_btag_weight']('upartak4', self._year, 'medium', maps['boosted'])
+            # The efficiency maps of the dataset, one per category, come from the 'btag' mode (see postprocess).
+            btag_resolved = self._corrections['get_btag_weight']('upartak4', self._year, 'medium', self._btagmaps[dataset]['resolved'])
+            btag_boosted  = self._corrections['get_btag_weight']('upartak4', self._year, 'medium', self._btagmaps[dataset]['boosted'])
 
             btagSF = ak.to_numpy(ak.where(
                 fj_ntoptaggable==0,
@@ -1248,6 +1205,52 @@ class AnalysisProcessor(processor.ProcessorABC):
         return output
 
     def postprocess(self, accumulator):
+
+        ###
+        # 'btag' mode: called once, on the jet counts of all the events of the dataset added together.
+        # The counts are turned into the b-tagging efficiency maps, one for each category: the fraction of
+        # jets passing each working point, by hadron flavour, |eta| and pT, in the events with 0 (resolved)
+        # and 1 (boosted) top-taggable AK8 jets. An efficiency is a ratio, so it cannot be computed for each
+        # chunk of events and added: it has to be computed here, from the total counts.
+        # Format of the BTV example (see BTagCorrector in corrections.py): inputs working point (L, M, ...),
+        # hadron flavour (0, 4, 5), |eta| and pT. Empty bins get efficiency 0. The signal regions are added together.
+        ###
+
+        if self._mode == 'btag':
+            wp_names = {'loose': 'L', 'medium': 'M', 'tight': 'T', 'xtight': 'XT', 'xxtight': 'XXT'}
+            accumulator['maps'] = {}
+            for category, ntoptaggable in [('resolved', 0), ('boosted', 1)]:
+                btageff = accumulator['btageff'][{'region': sum, 'ntoptaggable': hist.loc(ntoptaggable)}]
+                pt_edges = [float(x) for x in btageff.axes['pt'].edges]
+                abseta_edges = [float(x) for x in btageff.axes['abseta'].edges]
+                wp_content = []
+                for wp in btageff.axes['wp']:
+                    flav_content = []
+                    for flav in [0, 4, 5]:
+                        passed = btageff[{'wp': wp, 'btag': 'pass', 'flavor': hist.loc(flav)}].values()
+                        total = btageff[{'wp': wp, 'btag': sum, 'flavor': hist.loc(flav)}].values()
+                        eff = np.where(total > 0, passed/np.maximum(total, 1e-12), 0.)   # axes: pt, abseta
+                        abseta_content = [
+                            {"nodetype": "binning", "input": "pt", "edges": pt_edges, "flow": "clamp",
+                             "content": [float(eff[ipt, ieta]) for ipt in range(len(pt_edges)-1)]}
+                            for ieta in range(len(abseta_edges)-1)
+                        ]
+                        flav_content.append({"key": flav, "value": {
+                            "nodetype": "binning", "input": "abseta", "edges": abseta_edges, "flow": "clamp",
+                            "content": abseta_content}})
+                    wp_content.append({"key": wp_names[wp], "value": {"nodetype": "category", "input": "flav", "content": flav_content}})
+                accumulator['maps'][category] = [{
+                    "version": 1,
+                    "name": category,
+                    "inputs": [
+                        {"name": "wp", "type": "string"},
+                        {"name": "flav", "type": "int"},
+                        {"name": "abseta", "type": "real"},
+                        {"name": "pt", "type": "real"},
+                    ],
+                    "output": {"name": "efficiency", "type": "real"},
+                    "data": {"nodetype": "category", "input": "wp", "content": wp_content},
+                }]
 
         return accumulator
 

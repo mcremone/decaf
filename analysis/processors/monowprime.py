@@ -1198,4 +1198,6 @@ if __name__ == '__main__':
                                          common=common,
                                          mode=options.mode)
 
-    save(processor_instance, 'data/hadmonotop'+options.name+'.processor')
+    name = 'monowprime'+options.name
+    if options.mode == 'btag': name = 'btageff_'+name
+    save(processor_instance, 'data/'+name+'.processor')

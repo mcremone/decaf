@@ -352,14 +352,17 @@ class AnalysisProcessor(processor.ProcessorABC):
         # The corrected muon pT is not propagated to the missing transverse momentum.
         ###
 
+        import contextlib, io
         MuonScaRe, muon_cset = self._corrections['get_mu_pt_sf'](self._year)
         muons = events.Muon
-        if isData:
-            muons['pt'] = MuonScaRe.pt_scale(1, muons.pt, muons.eta, muons.phi, muons.charge, muon_cset, nested=True)
-        else:
-            pt_scaled  = MuonScaRe.pt_scale(0, muons.pt, muons.eta, muons.phi, muons.charge, muon_cset, nested=True)
-            pt_smeared = MuonScaRe.pt_resol(pt_scaled, muons.eta, muons.phi, muons.nTrackerLayers, events.event, events.luminosityBlock, muon_cset, nested=True)
-            muons['pt'] = pt_smeared
+        # The module prints a message for every chunk with muons outside 26-200 GeV: silenced here.
+        with contextlib.redirect_stdout(io.StringIO()):
+            if isData:
+                muons['pt'] = MuonScaRe.pt_scale(1, muons.pt, muons.eta, muons.phi, muons.charge, muon_cset, nested=True)
+            else:
+                pt_scaled  = MuonScaRe.pt_scale(0, muons.pt, muons.eta, muons.phi, muons.charge, muon_cset, nested=True)
+                pt_smeared = MuonScaRe.pt_resol(pt_scaled, muons.eta, muons.phi, muons.nTrackerLayers, events.event, events.luminosityBlock, muon_cset, nested=True)
+                muons['pt'] = pt_smeared
 
         ###
         # One pass over the events for the nominal collections and, in simulation, one for each
@@ -386,18 +389,21 @@ class AnalysisProcessor(processor.ProcessorABC):
                 ({**nominal, "PuppiMET": met.MET_UnclusteredEnergy.down}, "UESDown"),
             ])
 
-            # Muon momentum scale and resolution variations, each on its own copy of the muons
-            muons['pt'] = MuonScaRe.pt_scale_var(pt_smeared, muons.eta, muons.phi, muons.charge, 'up', muon_cset, nested=True)
-            shifts.append(({**nominal, "Muon": muons}, 'muon_scaleUp'))
+            # Muon momentum scale and resolution variations.
+            # ak.with_field returns a new array: muons['pt'] = ... would change the array already stored
+            # in nominal and in the previous variations, and all passes would see the last variation.
+            with contextlib.redirect_stdout(io.StringIO()):
+                muons = ak.with_field(muons, MuonScaRe.pt_scale_var(pt_smeared, muons.eta, muons.phi, muons.charge, 'up', muon_cset, nested=True), 'pt')
+                shifts.append(({**nominal, "Muon": muons}, 'muon_scaleUp'))
 
-            muons['pt'] = MuonScaRe.pt_scale_var(pt_smeared, muons.eta, muons.phi, muons.charge, 'dn', muon_cset, nested=True)
-            shifts.append(({**nominal, "Muon": muons}, 'muon_scaleDown'))
+                muons = ak.with_field(muons, MuonScaRe.pt_scale_var(pt_smeared, muons.eta, muons.phi, muons.charge, 'dn', muon_cset, nested=True), 'pt')
+                shifts.append(({**nominal, "Muon": muons}, 'muon_scaleDown'))
 
-            muons['pt'] = MuonScaRe.pt_resol_var(pt_scaled, pt_smeared, muons.eta, 'up', muon_cset, nested=True)
-            shifts.append(({**nominal, "Muon": muons}, 'muon_resolutionUp'))
+                muons = ak.with_field(muons, MuonScaRe.pt_resol_var(pt_scaled, pt_smeared, muons.eta, 'up', muon_cset, nested=True), 'pt')
+                shifts.append(({**nominal, "Muon": muons}, 'muon_resolutionUp'))
 
-            muons['pt'] = MuonScaRe.pt_resol_var(pt_scaled, pt_smeared, muons.eta, 'dn', muon_cset, nested=True)
-            shifts.append(({**nominal, "Muon": muons}, 'muon_resolutionDown'))
+                muons = ak.with_field(muons, MuonScaRe.pt_resol_var(pt_scaled, pt_smeared, muons.eta, 'dn', muon_cset, nested=True), 'pt')
+                shifts.append(({**nominal, "Muon": muons}, 'muon_resolutionDown'))
 
         return processor.accumulate(self.process_shift(update(events, collections), name) for collections, name in shifts)
 

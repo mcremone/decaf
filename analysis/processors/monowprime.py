@@ -145,9 +145,6 @@ class AnalysisProcessor(processor.ProcessorABC):
         # Events with two or more are in neither category and are not filled.
         self.make_output = lambda: {
             'sumw': 0.,
-            # Sum of generator weights for each theory variation, to separate their effect on
-            # the normalisation from their effect on the acceptance when preparing the fit.
-            'sumw_theory': {},
             'template': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.StrCategory([], name='systematic', growth=True),
@@ -491,9 +488,6 @@ class AnalysisProcessor(processor.ProcessorABC):
             output = self.make_output()
             if shift_name is None and not isData:
                 output['sumw'] = ak.sum(events.genWeight)
-            # In a theory variation genWeight is the varied one: its sum normalises that variation
-            if not isData and shift_name in ('scaleUp', 'scaleDown', 'ISRUp', 'ISRDown', 'FSRUp', 'FSRDown', 'pdfUp', 'pdfDown'):
-                output['sumw_theory'][shift_name] = float(ak.sum(events.genWeight))
 
         ###
         #Getting corrections, ids from .coffea files
@@ -1164,7 +1158,7 @@ class AnalysisProcessor(processor.ProcessorABC):
             scale = self._lumi*self._xsec[dataset]
 
         for key in output:
-            if key in ('sumw', 'sumw_theory'):
+            if key == 'sumw':
                 continue
             output[key] *= scale
                 

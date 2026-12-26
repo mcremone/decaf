@@ -287,9 +287,13 @@ btag_sf_evaluator = {
 
 class BTagCorrector:
 
-    # To be created once, when the processor is created (not for every chunk of events): __init__ reads
-    # the file with the b-tagging efficiency maps, which then travel inside the pickled processor.
-    def __init__(self, tagger, year, workingpoint):
+    # To be created once, when the processor is created (not for every chunk of events).
+    # maps: the b-tagging efficiencies in simulation, a list of corrections in the correctionlib format
+    # (one dictionary per map), with inputs working point (L, M, ...), hadron flavour (0, 4, 5), |eta|
+    # and pT, as checked by validate_efficiency_map. BTV asks for efficiencies derived in the phase space
+    # of each analysis, so the maps are made by the analysis processor and handed over here; their
+    # names are its choice.
+    def __init__(self, tagger, year, workingpoint, maps):
         self._year = year
 
         wp = {}
@@ -306,62 +310,18 @@ class BTagCorrector:
         # Scale factors, loaded above
         self.sf = btag_sf_evaluator[year]
 
-        # b-tagging efficiencies in simulation: one map per dataset, produced by running the analysis
-        # processor in 'btag' mode, so that they are derived in the phase space of the analysis (BTV).
-        # That mode fills the signal regions only; if there are several, they are added together here.
-        # The maps of all the datasets in the file are loaded. They are stored in the format of the BTV
-        # example: one correction per dataset, named as the dataset, with inputs working point (L, M, ...),
-        # hadron flavour (0, 4, 5), |eta| and pT. Empty bins get efficiency 0.
-        files = {
-            '2024': 'btageff2024.merged',
-        }
-        self._filename = f'{path}/../hists/'+files[year]
-        btag_file = load(self._filename)['btageff']
-        maps = []
-        for dataset in btag_file:
-            btag = btag_file[dataset][{'region': sum}]
-            pt_edges = [float(x) for x in btag.axes['pt'].edges]
-            abseta_edges = [float(x) for x in btag.axes['abseta'].edges]
-            wp_content = []
-            for name in btag.axes['wp']:
-                flav_content = []
-                for flav in [0, 4, 5]:
-                    passed = btag[{'wp': name, 'btag': 'pass', 'flavor': hist.loc(flav)}].values()
-                    total = btag[{'wp': name, 'btag': sum, 'flavor': hist.loc(flav)}].values()
-                    eff = np.where(total > 0, passed/np.maximum(total, 1e-12), 0.)   # axes: pt, abseta
-                    abseta_content = [
-                        {"nodetype": "binning", "input": "pt", "edges": pt_edges, "flow": "clamp",
-                         "content": [float(eff[ipt, ieta]) for ipt in range(len(pt_edges)-1)]}
-                        for ieta in range(len(abseta_edges)-1)
-                    ]
-                    flav_content.append({"key": flav, "value": {
-                        "nodetype": "binning", "input": "abseta", "edges": abseta_edges, "flow": "clamp",
-                        "content": abseta_content}})
-                wp_content.append({"key": wp[name], "value": {"nodetype": "category", "input": "flav", "content": flav_content}})
-            maps.append({
-                "version": 1,
-                "name": dataset,
-                "inputs": [
-                    {"name": "wp", "type": "string"},
-                    {"name": "flav", "type": "int"},
-                    {"name": "abseta", "type": "real"},
-                    {"name": "pt", "type": "real"},
-                ],
-                "output": {"name": "efficiency", "type": "real"},
-                "data": {"nodetype": "category", "input": "wp", "content": wp_content},
-            })
         evaluator = correctionlib.CorrectionSet.from_string(json.dumps({
             "schema_version": 2,
-            "description": "MC b-tagging efficiency maps, one per dataset",
+            "description": "MC b-tagging efficiency maps",
             "corrections": maps,
         }))
-        self._eff = {dataset: evaluator[dataset] for dataset in btag_file}
+        self._eff = {m['name']: evaluator[m['name']] for m in maps}
 
-    # Efficiency map of one dataset, to hand to compute_btag_event_weight_multi_wp
-    def eff(self, dataset):
-        if dataset not in self._eff:
-            raise KeyError(f"No b-tagging efficiency map for dataset '{dataset}' in {self._filename}: run the processor in 'btag' mode on it, then create the processor again")
-        return self._eff[dataset]
+    # One efficiency map, to hand to compute_btag_event_weight_multi_wp
+    def eff(self, key):
+        if key not in self._eff:
+            raise KeyError(f"No b-tagging efficiency map named '{key}': available maps are {sorted(self._eff)}")
+        return self._eff[key]
 
     # The two methods below are copied from the BTV example (see the header above), indented to live in this
     # class and with two lines changed, marked CHANGED. Call, with the attributes set in __init__:

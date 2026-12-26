@@ -144,7 +144,11 @@ class AnalysisProcessor(processor.ProcessorABC):
         # 0: resolved, 1: boosted, as the index of the region definitions (regions[0], regions[1]).
         # Events with two or more are in neither category and are not filled.
         self.make_output = lambda: {
-            'sumw': 0.,
+            # Sum of generator weights, for each systematic filled in 'template'
+            'sumw': hist.Hist(
+                hist.axis.StrCategory([], name='systematic', growth=True),
+                storage=hist.storage.Double(),
+            ),
             'template': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.StrCategory([], name='systematic', growth=True),
@@ -486,8 +490,6 @@ class AnalysisProcessor(processor.ProcessorABC):
             output = self.make_btag_output()
         else:
             output = self.make_output()
-            if shift_name is None and not isData:
-                output['sumw'] = ak.sum(events.genWeight)
 
         ###
         #Getting corrections, ids from .coffea files
@@ -1114,6 +1116,14 @@ class AnalysisProcessor(processor.ProcessorABC):
             systematics = [None] + list(weights.variations)
         else:
             systematics = [shift_name]
+
+        # In a theory variation genWeight is the varied one, so its sum follows the variation
+        if not isData and self._mode == 'analysis':
+            for systematic in systematics:
+                output['sumw'].fill(
+                    systematic='nominal' if systematic is None else systematic,
+                    weight=ak.sum(events.genWeight)
+                )
             
         for region in regions[0]:
             if region not in selected_regions: continue

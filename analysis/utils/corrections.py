@@ -645,13 +645,13 @@ def get_jec_stack(year, jet_type='AK4PFPuppi', isData=False, unc_sources=('Total
         jersf=JERScaleFactor(evaluator, jer_tag[year], jet_type),
     )
 
-# Jet energy scale uncertainty sources: the reduced set of 11 sources, the JME default
+# Jet energy scale uncertainty sources made available to the processor, which chooses the ones to run:
+# the single source 'Total', and the reduced set of 11 sources, the JME default
 # (https://cms-jme-jerc.docs.cern.ch/faq/) and the choice of the Run 3 mono-jet analysis
-# (AN-2023/206, appendix "Jec variations"). Six are correlated across years, five are per year.
-# Each source adds two passes over the simulated events in the processor (on top of the nominal
-# pass, the resolution and the unclustered energy).
+# (AN-2023/206, appendix "Jec variations"): six correlated across years, five per year.
 jes_sources = {
     year: [
+        'Total',
         'Regrouped_Absolute',
         'Regrouped_RelativeBal',
         'Regrouped_BBEC1',
@@ -766,7 +766,6 @@ corrections = {
     'get_pu_weight':            get_pu_weight,
     'get_nlo_ewk_weight':       get_nlo_ewk_weight,
     'get_btag_weight':          BTagCorrector,
-    'jes_sources':              jes_sources,
     'jet_factory':              jet_factory,
     'fatjet_factory':           fatjet_factory,
     'met_factory':              met_factory,

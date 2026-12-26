@@ -67,6 +67,24 @@ class AnalysisProcessor(processor.ProcessorABC):
         self._xsec = xsec
         self._systematics = True
 
+        # Jet energy scale sources: each one is two more passes over the simulated events (up, down).
+        # Either the reduced set of 11 sources (JME default, Run 3 mono-jet AN-2023/206: six correlated
+        # across years, five per year) or the single source 'Total'. Both are in corrections.py.
+        self._jes_sources = [
+            'Regrouped_Absolute',
+            'Regrouped_RelativeBal',
+            'Regrouped_BBEC1',
+            'Regrouped_EC2',
+            'Regrouped_HF',
+            'Regrouped_FlavorQCD',
+            f'Regrouped_Absolute_{year}',
+            f'Regrouped_RelativeSample_{year}',
+            f'Regrouped_BBEC1_{year}',
+            f'Regrouped_EC2_{year}',
+            f'Regrouped_HF_{year}',
+        ]
+        #self._jes_sources = ['Total']
+
         # Substrings matched against the dataset name (13.6 TeV naming, see data/process.py).
         # No signal sample is listed yet.
         mc = ('Zto2Nu','WtoLNu','DYto2L','TTto','TBbarQ','TbarBQ','TWminus','TbarWplus','WW','WZ','ZZ','QCD')
@@ -126,10 +144,11 @@ class AnalysisProcessor(processor.ProcessorABC):
         # 0: resolved, 1: boosted, as the index of the region definitions (regions[0], regions[1]).
         # Events with two or more are in neither category and are not filled.
         self.make_output = lambda: {
-            'sumw': 0.,
-            # Sum of generator weights for each theory variation, to separate their effect on
-            # the normalisation from their effect on the acceptance when preparing the fit.
-            'sumw_theory': {},
+            # Sum of generator weights, for each systematic filled in 'template'
+            'sumw': hist.Hist(
+                hist.axis.StrCategory([], name='systematic', growth=True),
+                storage=hist.storage.Double(),
+            ),
             'template': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.StrCategory([], name='systematic', growth=True),
@@ -305,7 +324,6 @@ class AnalysisProcessor(processor.ProcessorABC):
         jet_factory    = self._corrections['jet_factory'][self._year]
         fatjet_factory = self._corrections['fatjet_factory'][self._year]
         met_factory    = self._corrections['met_factory']
-        jes_sources    = self._corrections['jes_sources'][self._year]
 
         def add_jec_variables(jets):
             jets['pt_raw'] = (1 - jets.rawFactor)*jets.pt
@@ -368,12 +386,13 @@ class AnalysisProcessor(processor.ProcessorABC):
         ###
         # One pass over the events for the nominal collections and, in simulation, one for each
         # variation. A jet variation is applied to all jet collections and to the missing momentum together.
+        # A theory variation replaces genWeight by genWeight times its per-event factor.
         ###
 
         nominal = {"Jet": jets, "SubJet": subjets, "FatJet": fatjets, "PuppiMET": met, "Muon": muons}
         shifts = [(nominal, None)]
         if self._systematics and not isData and self._mode == 'analysis':
-            for variation in [f'JES_{source}' for source in jes_sources] + ['JER']:
+            for variation in [f'JES_{source}' for source in self._jes_sources] + ['JER']:
                 for direction, label in [('up', 'Up'), ('down', 'Down')]:
                     shifts.append((
                         {
@@ -406,6 +425,52 @@ class AnalysisProcessor(processor.ProcessorABC):
                 muons = ak.with_field(muons, MuonScaRe.pt_resol_var(pt_scaled, pt_smeared, muons.eta, 'dn', muon_cset, nested=True), 'pt')
                 shifts.append(({**nominal, "Muon": muons}, 'muon_resolutionDown'))
 
+            ###
+            # Theory variations, in simulation only (this block is inside "not isData" above; data has no genWeight).
+            # LHEScaleWeight, PSWeight and LHEPdfWeight hold, for each event, the ratio of the varied
+            # generator weight to the nominal one. Samples without them are skipped.
+            #
+            # How the entries of each group are combined, and where the prescription comes from:
+            # - Scale: muR and muF are varied by factors of 0.5 and 2, leaving out the two combinations in which
+            #   they move in opposite directions (seven-point variation), and the envelope is taken.
+            #   arXiv:1810.01996, Sec. 2; arXiv:2108.01089, Eq. (12) (envelope, bin by bin for histograms).
+            # - Parton shower: initial- and final-state radiation are independent sources, each varied up and down.
+            #   arXiv:1605.08352 (automated parton-shower variations in Pythia 8).
+            # - PDF: the differences of the 100 Hessian members from the nominal are summed in quadrature.
+            #   PDF4LHC15, arXiv:1510.03865, Sec. 6.2 (master formula for Hessian sets).
+            # - alpha_S: half the difference of the two alpha_S members, Eq. (27) of arXiv:1510.03865, summed in
+            #   quadrature with the PDF uncertainty, Eq. (28). Quadrature is exact for Hessian sets:
+            #   arXiv:1004.4624, arXiv:2106.10289, Eq. (5).
+            # These prescriptions apply to an observable (here, each bin of the template). The scale envelope and
+            # the PDF and alpha_S sum are taken here for each event, which gives variations at least as large.
+            # To be checked on the 2024 samples: that the PDF set is Hessian, and the alpha_S values of members
+            # 101 and 102 (arXiv:1510.03865 uses 0.1165 and 0.1195; Eqs. (29)-(30) rescale for other values).
+            ###
+
+            # Renormalisation and factorisation scales: envelope of the seven-point variation.
+            # LHEScaleWeight (muR, muF): [0] (0.5, 0.5), [1] (0.5, 1), [3] (1, 0.5), [4] (1, 1), [5] (1, 2), [7] (2, 1), [8] (2, 2)
+            if hasattr(events, 'LHEScaleWeight') and ak.all(ak.num(events.LHEScaleWeight, axis=1) == 9):
+                seven_points = events.LHEScaleWeight[:, [0, 1, 3, 4, 5, 7, 8]]
+                shifts.append(({**nominal, "genWeight": events.genWeight*ak.max(seven_points, axis=1)}, 'scaleUp'))
+                shifts.append(({**nominal, "genWeight": events.genWeight*ak.min(seven_points, axis=1)}, 'scaleDown'))
+
+            # Parton shower. PSWeight: [0] ISR up, [1] FSR up, [2] ISR down, [3] FSR down
+            if hasattr(events, 'PSWeight') and ak.all(ak.num(events.PSWeight, axis=1) == 4):
+                shifts.append(({**nominal, "genWeight": events.genWeight*events.PSWeight[:, 0]}, 'ISRUp'))
+                shifts.append(({**nominal, "genWeight": events.genWeight*events.PSWeight[:, 2]}, 'ISRDown'))
+                shifts.append(({**nominal, "genWeight": events.genWeight*events.PSWeight[:, 1]}, 'FSRUp'))
+                shifts.append(({**nominal, "genWeight": events.genWeight*events.PSWeight[:, 3]}, 'FSRDown'))
+
+            # Parton distribution functions and alpha_S, combined in quadrature for each event.
+            # LHEPdfWeight: [1]-[100] Hessian members, [101] and [102] the two alpha_S variations
+            if hasattr(events, 'LHEPdfWeight') and ak.all(ak.num(events.LHEPdfWeight, axis=1) == 103):
+                pdf_members = events.LHEPdfWeight[:, 1:101]
+                pdf_unc     = np.sqrt(ak.sum((pdf_members - 1)**2, axis=1))
+                alphas_unc  = abs(events.LHEPdfWeight[:, 102] - events.LHEPdfWeight[:, 101])/2
+                pdfas_unc   = np.sqrt(pdf_unc**2 + alphas_unc**2)
+                shifts.append(({**nominal, "genWeight": events.genWeight*(1 + pdfas_unc)}, 'pdfUp'))
+                shifts.append(({**nominal, "genWeight": events.genWeight*(1 - pdfas_unc)}, 'pdfDown'))
+
         return processor.accumulate(self.process_shift(update(events, collections), name) for collections, name in shifts)
 
     def process_shift(self, events, shift_name):
@@ -425,8 +490,6 @@ class AnalysisProcessor(processor.ProcessorABC):
             output = self.make_btag_output()
         else:
             output = self.make_output()
-            if shift_name is None and not isData:
-                output['sumw'] = ak.sum(events.genWeight)
 
         ###
         #Getting corrections, ids from .coffea files
@@ -881,36 +944,6 @@ class AnalysisProcessor(processor.ProcessorABC):
             #weights.add('btagSFlight_correlated',np.ones(len(events), dtype='float'), btagSFlight_correlatedUp/btagSF, btagSFlight_correlatedDown/btagSF)
             #weights.add('btagSFlight_uncorrelated',np.ones(len(events), dtype='float'), btagSFlight_uncorrelatedUp/btagSF, btagSFlight_uncorrelatedDown/btagSF)
 
-            ###
-            # Scale, PDF and parton-shower variations: per-event generator weights, relative to the nominal one.
-            # LHEScaleWeight, 9 entries (muR, muF): [0] (0.5, 0.5), [1] (0.5, 1), [3] (1, 0.5), [5] (1, 2), [7] (2, 1), [8] (2, 2)
-            # PSWeight, 4 entries: [0] ISR up, [1] FSR up, [2] ISR down, [3] FSR down
-            # LHEPdfWeight, 103 entries: [1]-[100] Hessian members, [101] and [102] alpha_S down and up
-            # Samples without these weights are skipped. Only in the pass with the nominal collections.
-            ###
-
-            ones = np.ones(len(events), dtype='float')
-            if self._systematics and shift_name is None:
-
-                if hasattr(events, 'LHEScaleWeight') and ak.all(ak.num(events.LHEScaleWeight, axis=1) == 9):
-                    weights.add('muR',    ones, events.LHEScaleWeight[:, 7], events.LHEScaleWeight[:, 1])
-                    weights.add('muF',    ones, events.LHEScaleWeight[:, 5], events.LHEScaleWeight[:, 3])
-                    weights.add('muRmuF', ones, events.LHEScaleWeight[:, 8], events.LHEScaleWeight[:, 0])
-
-                if hasattr(events, 'PSWeight') and ak.all(ak.num(events.PSWeight, axis=1) == 4):
-                    weights.add('ISR', ones, events.PSWeight[:, 0], events.PSWeight[:, 2])
-                    weights.add('FSR', ones, events.PSWeight[:, 1], events.PSWeight[:, 3])
-
-                if hasattr(events, 'LHEPdfWeight') and ak.all(ak.num(events.LHEPdfWeight, axis=1) == 103):
-                    weights.add('alphaS', ones, events.LHEPdfWeight[:, 102], events.LHEPdfWeight[:, 101])
-                    for i in range(1, 101):
-                        weights.add(f'pdf{i}', ones, events.LHEPdfWeight[:, i])
-
-                # Sum of generator weights for each of these variations (see make_output)
-                for systematic in weights.variations:
-                    name = systematic.removesuffix('Up').removesuffix('Down')
-                    if name.startswith(('muR', 'muF', 'ISR', 'FSR', 'alphaS', 'pdf')):
-                        output['sumw_theory'][systematic] = float(np.sum(weights.partial_weight(include=['genw', name], modifier=systematic)))
             
 
         
@@ -1083,6 +1116,14 @@ class AnalysisProcessor(processor.ProcessorABC):
             systematics = [None] + list(weights.variations)
         else:
             systematics = [shift_name]
+
+        # In a theory variation genWeight is the varied one, so its sum follows the variation
+        if not isData and self._mode == 'analysis':
+            for systematic in systematics:
+                output['sumw'].fill(
+                    systematic='nominal' if systematic is None else systematic,
+                    weight=ak.sum(events.genWeight)
+                )
             
         for region in regions[0]:
             if region not in selected_regions: continue
@@ -1127,7 +1168,7 @@ class AnalysisProcessor(processor.ProcessorABC):
             scale = self._lumi*self._xsec[dataset]
 
         for key in output:
-            if key in ('sumw', 'sumw_theory'):
+            if key == 'sumw':
                 continue
             output[key] *= scale
                 

@@ -387,21 +387,17 @@ class AnalysisProcessor(processor.ProcessorABC):
             ])
 
             # Muon momentum scale and resolution variations, each on its own copy of the muons
-            muons_scaleUp = events.Muon
-            muons_scaleUp['pt'] = MuonScaRe.pt_scale_var(pt_smeared, muons.eta, muons.phi, muons.charge, 'up', muon_cset, nested=True)
-            shifts.append(({**nominal, "Muon": muons_scaleUp}, 'muon_scaleUp'))
+            muons['pt'] = MuonScaRe.pt_scale_var(pt_smeared, muons.eta, muons.phi, muons.charge, 'up', muon_cset, nested=True)
+            shifts.append(({**nominal, "Muon": muons}, 'muon_scaleUp'))
 
-            muons_scaleDown = events.Muon
-            muons_scaleDown['pt'] = MuonScaRe.pt_scale_var(pt_smeared, muons.eta, muons.phi, muons.charge, 'dn', muon_cset, nested=True)
-            shifts.append(({**nominal, "Muon": muons_scaleDown}, 'muon_scaleDown'))
+            muons['pt'] = MuonScaRe.pt_scale_var(pt_smeared, muons.eta, muons.phi, muons.charge, 'dn', muon_cset, nested=True)
+            shifts.append(({**nominal, "Muon": muons}, 'muon_scaleDown'))
 
-            muons_resolutionUp = events.Muon
-            muons_resolutionUp['pt'] = MuonScaRe.pt_resol_var(pt_scaled, pt_smeared, muons.eta, 'up', muon_cset, nested=True)
-            shifts.append(({**nominal, "Muon": muons_resolutionUp}, 'muon_resolutionUp'))
+            muons['pt'] = MuonScaRe.pt_resol_var(pt_scaled, pt_smeared, muons.eta, 'up', muon_cset, nested=True)
+            shifts.append(({**nominal, "Muon": muons}, 'muon_resolutionUp'))
 
-            muons_resolutionDown = events.Muon
-            muons_resolutionDown['pt'] = MuonScaRe.pt_resol_var(pt_scaled, pt_smeared, muons.eta, 'dn', muon_cset, nested=True)
-            shifts.append(({**nominal, "Muon": muons_resolutionDown}, 'muon_resolutionDown'))
+            muons['pt'] = MuonScaRe.pt_resol_var(pt_scaled, pt_smeared, muons.eta, 'dn', muon_cset, nested=True)
+            shifts.append(({**nominal, "Muon": muons}, 'muon_resolutionDown'))
 
         return processor.accumulate(self.process_shift(update(events, collections), name) for collections, name in shifts)
 
@@ -865,10 +861,7 @@ class AnalysisProcessor(processor.ProcessorABC):
             if hasattr(events, "L1PreFiringWeight"): 
                 weights.add('prefiring', events.L1PreFiringWeight.Nom, events.L1PreFiringWeight.Up, events.L1PreFiringWeight.Dn)
             weights.add('genw',events.genWeight)
-            if 'WtoLNu' in dataset:
-                weights.add('ewkW', nlo_ewk, nlo_ewk_up, nlo_ewk_down)
-            if 'DYto2L' in dataset or 'Zto2Nu' in dataset:
-                weights.add('ewkZ', nlo_ewk, nlo_ewk_up, nlo_ewk_down)
+            weights.add('nlo_ewk', nlo_ewk, nlo_ewk_up, nlo_ewk_down)
             weights.add('pileup',pu)
             # The trigger, lepton ID and electron reconstruction weights depend on the region:
             # they are applied when the histograms of each region are filled (see fill).

@@ -127,54 +127,16 @@ class AnalysisProcessor(processor.ProcessorABC):
             year: wps['loose'] for year, wps in self._common['toptagWPs']['glopart3'].items()
         }
 
-        # b-tagging efficiency maps of this analysis, made here from the output of the 'btag' mode (one file
-        # per dataset, written by run.py): for each dataset and category, the fraction of jets passing each
-        # working point, by hadron flavour, |eta| and pT. Read once, when the processor is created, so that
-        # the maps are pickled with the processor. Not needed in 'btag' mode, which is the one producing them.
-        # Format of the BTV example (see BTagCorrector in corrections.py): one correctionlib correction per
-        # map, with inputs working point (L, M, ...), hadron flavour (0, 4, 5), |eta| and pT. Empty bins
-        # get efficiency 0. The signal regions filled in 'btag' mode are added together.
+        # Output of the 'btag' mode (one file per dataset, written by run.py): the histograms with the jets
+        # passing and failing each b-tagging working point. Read here, once, when the processor is created,
+        # so that they are pickled with the processor and no file is read while the events are processed.
+        # The efficiency maps of each category are made from them in process_shift.
+        # Not needed in 'btag' mode, which is the one producing these files.
         if self._mode == 'analysis':
-            wp_names = {'loose': 'L', 'medium': 'M', 'tight': 'T', 'xtight': 'XT', 'xxtight': 'XXT'}
-            maps = []
+            self._btageff = {}
             for filename in glob.glob('hists/btageff_monowprime'+name+'/*.futures'):
                 dataset = os.path.basename(filename).replace('.futures', '')
-                histogram = load(filename)['btageff'][{'region': sum}]
-                for category, ntoptaggable in [('resolved', 0), ('boosted', 1)]:
-                    btag = histogram[{'ntoptaggable': hist.loc(ntoptaggable)}]
-                    pt_edges = [float(x) for x in btag.axes['pt'].edges]
-                    abseta_edges = [float(x) for x in btag.axes['abseta'].edges]
-                    wp_content = []
-                    for wp in btag.axes['wp']:
-                        flav_content = []
-                        for flav in [0, 4, 5]:
-                            passed = btag[{'wp': wp, 'btag': 'pass', 'flavor': hist.loc(flav)}].values()
-                            total = btag[{'wp': wp, 'btag': sum, 'flavor': hist.loc(flav)}].values()
-                            eff = np.where(total > 0, passed/np.maximum(total, 1e-12), 0.)   # axes: pt, abseta
-                            abseta_content = [
-                                {"nodetype": "binning", "input": "pt", "edges": pt_edges, "flow": "clamp",
-                                 "content": [float(eff[ipt, ieta]) for ipt in range(len(pt_edges)-1)]}
-                                for ieta in range(len(abseta_edges)-1)
-                            ]
-                            flav_content.append({"key": flav, "value": {
-                                "nodetype": "binning", "input": "abseta", "edges": abseta_edges, "flow": "clamp",
-                                "content": abseta_content}})
-                        wp_content.append({"key": wp_names[wp], "value": {"nodetype": "category", "input": "flav", "content": flav_content}})
-                    maps.append({
-                        "version": 1,
-                        "name": dataset+'_'+category,
-                        "inputs": [
-                            {"name": "wp", "type": "string"},
-                            {"name": "flav", "type": "int"},
-                            {"name": "abseta", "type": "real"},
-                            {"name": "pt", "type": "real"},
-                        ],
-                        "output": {"name": "efficiency", "type": "real"},
-                        "data": {"nodetype": "category", "input": "wp", "content": wp_content},
-                    })
-
-            # b-tagging scale factors and event weight, with the maps above
-            self._btag = self._corrections['get_btag_weight']('upartak4', self._year, 'medium', maps)
+                self._btageff[dataset] = load(filename)['btageff']
 
         self.make_btag_output = lambda: {
             'btageff': hist.Hist(
@@ -953,40 +915,81 @@ class AnalysisProcessor(processor.ProcessorABC):
             # AK4 b-tagging weights
             ###
 
+            ###
+            # b-tagging efficiency maps of this dataset, one for each category: the fraction of jets passing
+            # each working point, by hadron flavour, |eta| and pT, in the events with 0 (resolved) and 1
+            # (boosted) top-taggable AK8 jets. Format of the BTV example (see BTagCorrector in corrections.py):
+            # inputs working point (L, M, ...), hadron flavour (0, 4, 5), |eta| and pT. Empty bins get
+            # efficiency 0. The signal regions filled in 'btag' mode are added together.
+            ###
+
+            wp_names = {'loose': 'L', 'medium': 'M', 'tight': 'T', 'xtight': 'XT', 'xxtight': 'XXT'}
+            maps = {}
+            for category, ntoptaggable in [('resolved', 0), ('boosted', 1)]:
+                btageff = self._btageff[dataset][{'region': sum, 'ntoptaggable': hist.loc(ntoptaggable)}]
+                pt_edges = [float(x) for x in btageff.axes['pt'].edges]
+                abseta_edges = [float(x) for x in btageff.axes['abseta'].edges]
+                wp_content = []
+                for wp in btageff.axes['wp']:
+                    flav_content = []
+                    for flav in [0, 4, 5]:
+                        passed = btageff[{'wp': wp, 'btag': 'pass', 'flavor': hist.loc(flav)}].values()
+                        total = btageff[{'wp': wp, 'btag': sum, 'flavor': hist.loc(flav)}].values()
+                        eff = np.where(total > 0, passed/np.maximum(total, 1e-12), 0.)   # axes: pt, abseta
+                        abseta_content = [
+                            {"nodetype": "binning", "input": "pt", "edges": pt_edges, "flow": "clamp",
+                             "content": [float(eff[ipt, ieta]) for ipt in range(len(pt_edges)-1)]}
+                            for ieta in range(len(abseta_edges)-1)
+                        ]
+                        flav_content.append({"key": flav, "value": {
+                            "nodetype": "binning", "input": "abseta", "edges": abseta_edges, "flow": "clamp",
+                            "content": abseta_content}})
+                    wp_content.append({"key": wp_names[wp], "value": {"nodetype": "category", "input": "flav", "content": flav_content}})
+                maps[category] = [{
+                    "version": 1,
+                    "name": category,
+                    "inputs": [
+                        {"name": "wp", "type": "string"},
+                        {"name": "flav", "type": "int"},
+                        {"name": "abseta", "type": "real"},
+                        {"name": "pt", "type": "real"},
+                    ],
+                    "output": {"name": "efficiency", "type": "real"},
+                    "data": {"nodetype": "category", "input": "wp", "content": wp_content},
+                }]
+
             # Event weight from the BTV scale factors and the simulated efficiencies, for all the jets whose
             # b-tag decision is used: all clean jets in the resolved category, the jets away from the
-            # top-taggable AK8 jet in the boosted one. The efficiencies are those of the dataset and category.
-            # b/c and light-flavour scale factors are varied separately.
-            btag = self._btag
-            btag_eff_resolved = btag.eff(dataset+'_resolved')
-            btag_eff_boosted  = btag.eff(dataset+'_boosted')
+            # top-taggable AK8 jet in the boosted one. b/c and light-flavour scale factors are varied separately.
+            btag_resolved = self._corrections['get_btag_weight']('upartak4', self._year, 'medium', maps['resolved'])
+            btag_boosted  = self._corrections['get_btag_weight']('upartak4', self._year, 'medium', maps['boosted'])
 
             btagSF = ak.to_numpy(ak.where(
                 fj_ntoptaggable==0,
-                btag.compute_btag_event_weight_multi_wp(j_clean, btag.algo, btag.sf, btag_eff_resolved, [btag.wp], 'central', 'central'),
-                btag.compute_btag_event_weight_multi_wp(j_iso,   btag.algo, btag.sf, btag_eff_boosted,  [btag.wp], 'central', 'central')
+                btag_resolved.compute_btag_event_weight_multi_wp(j_clean, btag_resolved.algo, btag_resolved.sf, btag_resolved.eff('resolved'), [btag_resolved.wp], 'central', 'central'),
+                btag_boosted.compute_btag_event_weight_multi_wp(j_iso, btag_boosted.algo, btag_boosted.sf, btag_boosted.eff('boosted'), [btag_boosted.wp], 'central', 'central')
             ))
 
             # One data-taking period: simple up/down variations, one nuisance for b/c jets and one for light jets (BTV).
             btagSFbcUp = ak.to_numpy(ak.where(
                 fj_ntoptaggable==0,
-                btag.compute_btag_event_weight_multi_wp(j_clean, btag.algo, btag.sf, btag_eff_resolved, [btag.wp], 'up', 'central'),
-                btag.compute_btag_event_weight_multi_wp(j_iso,   btag.algo, btag.sf, btag_eff_boosted,  [btag.wp], 'up', 'central')
+                btag_resolved.compute_btag_event_weight_multi_wp(j_clean, btag_resolved.algo, btag_resolved.sf, btag_resolved.eff('resolved'), [btag_resolved.wp], 'up', 'central'),
+                btag_boosted.compute_btag_event_weight_multi_wp(j_iso, btag_boosted.algo, btag_boosted.sf, btag_boosted.eff('boosted'), [btag_boosted.wp], 'up', 'central')
             ))
             btagSFbcDown = ak.to_numpy(ak.where(
                 fj_ntoptaggable==0,
-                btag.compute_btag_event_weight_multi_wp(j_clean, btag.algo, btag.sf, btag_eff_resolved, [btag.wp], 'down', 'central'),
-                btag.compute_btag_event_weight_multi_wp(j_iso,   btag.algo, btag.sf, btag_eff_boosted,  [btag.wp], 'down', 'central')
+                btag_resolved.compute_btag_event_weight_multi_wp(j_clean, btag_resolved.algo, btag_resolved.sf, btag_resolved.eff('resolved'), [btag_resolved.wp], 'down', 'central'),
+                btag_boosted.compute_btag_event_weight_multi_wp(j_iso, btag_boosted.algo, btag_boosted.sf, btag_boosted.eff('boosted'), [btag_boosted.wp], 'down', 'central')
             ))
             btagSFlightUp = ak.to_numpy(ak.where(
                 fj_ntoptaggable==0,
-                btag.compute_btag_event_weight_multi_wp(j_clean, btag.algo, btag.sf, btag_eff_resolved, [btag.wp], 'central', 'up'),
-                btag.compute_btag_event_weight_multi_wp(j_iso,   btag.algo, btag.sf, btag_eff_boosted,  [btag.wp], 'central', 'up')
+                btag_resolved.compute_btag_event_weight_multi_wp(j_clean, btag_resolved.algo, btag_resolved.sf, btag_resolved.eff('resolved'), [btag_resolved.wp], 'central', 'up'),
+                btag_boosted.compute_btag_event_weight_multi_wp(j_iso, btag_boosted.algo, btag_boosted.sf, btag_boosted.eff('boosted'), [btag_boosted.wp], 'central', 'up')
             ))
             btagSFlightDown = ak.to_numpy(ak.where(
                 fj_ntoptaggable==0,
-                btag.compute_btag_event_weight_multi_wp(j_clean, btag.algo, btag.sf, btag_eff_resolved, [btag.wp], 'central', 'down'),
-                btag.compute_btag_event_weight_multi_wp(j_iso,   btag.algo, btag.sf, btag_eff_boosted,  [btag.wp], 'central', 'down')
+                btag_resolved.compute_btag_event_weight_multi_wp(j_clean, btag_resolved.algo, btag_resolved.sf, btag_resolved.eff('resolved'), [btag_resolved.wp], 'central', 'down'),
+                btag_boosted.compute_btag_event_weight_multi_wp(j_iso, btag_boosted.algo, btag_boosted.sf, btag_boosted.eff('boosted'), [btag_boosted.wp], 'central', 'down')
             ))
 
             # To combine several data-taking periods, BTV asks to split each variation into a part shared

@@ -9,7 +9,6 @@ from coffea import processor
 import hist
 from coffea.analysis_tools import Weights, PackedSelection
 from coffea.lumi_tools import LumiMask
-from coffea.jetmet_tools import CorrectedJetsFactory, CorrectedMETFactory
 from coffea.util import load, save
 from optparse import OptionParser
 from coffea.nanoevents.methods import vector
@@ -67,40 +66,6 @@ class AnalysisProcessor(processor.ProcessorABC):
         self._lumi = 1000.*float(AnalysisProcessor.lumis[year])
         self._xsec = xsec
         self._systematics = True
-
-        # Jet energy scale uncertainty sources: the reduced set of 11 sources, the JME default
-        # (https://cms-jme-jerc.docs.cern.ch/faq/) and the choice of the Run 3 mono-jet analysis
-        # (AN-2023/206, appendix "Jec variations"). Six are correlated across years, five are per year.
-        # Each source adds two passes over the simulated events (on top of the nominal pass, the
-        # resolution and the unclustered energy): comment sources out for quick checks.
-        self._jes_sources = [
-            'Regrouped_Absolute',
-            'Regrouped_RelativeBal',
-            'Regrouped_BBEC1',
-            'Regrouped_EC2',
-            'Regrouped_HF',
-            'Regrouped_FlavorQCD',
-            f'Regrouped_Absolute_{year}',
-            f'Regrouped_RelativeSample_{year}',
-            f'Regrouped_BBEC1_{year}',
-            f'Regrouped_EC2_{year}',
-            f'Regrouped_HF_{year}',
-        ]
-
-        # Muon momentum scale and resolution variations (simulation). Each adds two passes: comment out for quick checks.
-        self._muon_variations = ['scale', 'resolution']
-
-        # Per-event generator weights for theory variations: (label, NanoAOD branch, number
-        # of entries used), following the Run 3 mono-jet analysis. One template per entry is
-        # filled as '<label>_<index>', and combined into uncertainties when preparing the fit:
-        #   scale: mu_R up/down = 7/1, mu_F up/down = 5/3; envelope without 2 and 6
-        #   pdf:   Hessian set, members 1-100; 101 and 102 are the alpha_S variations
-        #   ps:    ISR up/down = 0/2, FSR up/down = 1/3
-        self._theory_weights = [
-            ('scale', 'LHEScaleWeight', 9),
-            ('pdf',   'LHEPdfWeight',   103),
-            ('ps',    'PSWeight',       4),
-        ]
 
         # Substrings matched against the dataset name (13.6 TeV naming, see data/process.py).
         # No signal sample is listed yet.
@@ -327,64 +292,46 @@ class AnalysisProcessor(processor.ProcessorABC):
 
     def process(self, events):
         isData = not hasattr(events, "genWeight")
-        if self._mode == 'btag' and isData:
-            # The efficiency maps are derived in simulation only
-            return self.make_btag_output()
-
         ###
-        # Jet energy corrections, with coffea's CorrectedJetsFactory and the JME correctionlib files.
+        # Jet energy corrections, with the factories built in corrections.py (coffea's CorrectedJetsFactory
+        # and the JME correctionlib files).
         # Data and simulation: the energy scale stored in NanoAOD is undone and the recommended one
         # is applied (run dependent in data). Simulation only: resolution smearing, and the varied
         # collections for each energy scale source and for the resolution.
         # AK4 jets and soft-drop subjets take the AK4 corrections, AK8 jets the AK8 ones.
         ###
 
-        get_jec_stack = self._corrections['get_jec_stack']
-        rho = events.Rho.fixedGridRhoFastjetAll
+        jet_factory    = self._corrections['jet_factory'][self._year]
+        fatjet_factory = self._corrections['fatjet_factory'][self._year]
+        met_factory    = self._corrections['met_factory']
+        jes_sources    = self._corrections['jes_sources'][self._year]
 
-        def matched_gen_pt(jets, genjets, idx, cone):
-            # pT of the generator-level jet matched in NanoAOD, 0 without a match within half the
-            # jet radius. coffea then uses the scaling method for the resolution smearing if this is
-            # non-zero and within three times the resolution of the jet pT, and random smearing otherwise.
-            idx = ak.values_astype(idx, np.int64)
-            gen = genjets[ak.mask(idx, (idx >= 0) & (idx < ak.num(genjets, axis=1)))]
-            dphi = (jets.phi - gen.phi + np.pi) % (2*np.pi) - np.pi
-            dr = np.hypot(jets.eta - gen.eta, dphi)
-            return ak.values_astype(ak.fill_none(ak.where(dr < cone/2, gen.pt, 0.), 0.), np.float32)
-
-        def correct(jets, jet_type, genjets=None, idx=None, cone=0.4):
-            stack = get_jec_stack(self._year, jet_type, isData, self._jes_sources)
-            name_map = dict(stack.blank_name_map)
-            name_map.update({
-                'JetPt': 'pt',
-                'JetMass': 'mass',
-                'JetEta': 'eta',
-                'JetPhi': 'phi',
-                'JetA': 'area',
-                'ptRaw': 'pt_raw',
-                'massRaw': 'mass_raw',
-                'Rho': 'event_rho',
-            })
+        def add_jec_variables(jets):
             jets['pt_raw'] = (1 - jets.rawFactor)*jets.pt
             jets['mass_raw'] = (1 - jets.rawFactor)*jets.mass
             # Not 'rho': coffea's vector methods read a field of that name as the transverse momentum
-            jets['event_rho'] = ak.broadcast_arrays(rho, jets.pt)[0]
-            if isData:
-                name_map['run'] = 'run'
-                jets['run'] = ak.broadcast_arrays(ak.values_astype(events.run, np.int64), jets.pt)[0]
-            else:
-                name_map['ptGenJet'] = 'pt_gen'
-                jets['pt_gen'] = matched_gen_pt(jets, genjets, idx, cone)
-            return CorrectedJetsFactory(name_map, stack).build(jets)
+            jets['event_rho'] = ak.broadcast_arrays(events.Rho.fixedGridRhoFastjetAll, jets.pt)[0]
+            jets['run'] = ak.broadcast_arrays(ak.values_astype(events.run, np.int64), jets.pt)[0]
+            return jets
+
+        jets    = add_jec_variables(events.Jet)
+        subjets = add_jec_variables(events.SubJet)
+        fatjets = add_jec_variables(events.FatJet)
 
         if isData:
-            jets    = correct(events.Jet, 'AK4PFPuppi')
-            subjets = correct(events.SubJet, 'AK4PFPuppi')
-            fatjets = correct(events.FatJet, 'AK8PFPuppi')
+            jets    = jet_factory['data'].build(jets)
+            subjets = jet_factory['data'].build(subjets)
+            fatjets = fatjet_factory['data'].build(fatjets)
         else:
-            jets    = correct(events.Jet, 'AK4PFPuppi', events.GenJet, events.Jet.genJetIdx, 0.4)
-            subjets = correct(events.SubJet, 'AK4PFPuppi', events.SubGenJetAK8, events.SubJet.subGenJetAK8Idx, 0.4)
-            fatjets = correct(events.FatJet, 'AK8PFPuppi', events.GenJetAK8, events.FatJet.genJetAK8Idx, 0.8)
+            # pT of the closest generator-level jet within half the jet radius (JME), 0 if there is none.
+            # coffea then uses the scaling method for the resolution smearing if this is non-zero and
+            # within three times the resolution of the jet pT, and random smearing otherwise.
+            jets['pt_gen']    = ak.values_astype(ak.fill_none(jets.nearest(events.GenJet, threshold=0.2).pt, 0.), np.float32)
+            subjets['pt_gen'] = ak.values_astype(ak.fill_none(subjets.nearest(events.SubGenJetAK8, threshold=0.2).pt, 0.), np.float32)
+            fatjets['pt_gen'] = ak.values_astype(ak.fill_none(fatjets.nearest(events.GenJetAK8, threshold=0.4).pt, 0.), np.float32)
+            jets    = jet_factory['mc'].build(jets)
+            subjets = jet_factory['mc'].build(subjets)
+            fatjets = fatjet_factory['mc'].build(fatjets)
 
         ###
         # Missing transverse momentum: the change of the AK4 jets with respect to NanoAOD (new energy
@@ -396,17 +343,8 @@ class AnalysisProcessor(processor.ProcessorABC):
         met = events.PuppiMET
         met['MetUnclustEnUpDeltaX'] = met.ptUnclusteredUp*np.cos(met.phiUnclusteredUp) - met.pt*np.cos(met.phi)
         met['MetUnclustEnUpDeltaY'] = met.ptUnclusteredUp*np.sin(met.phiUnclusteredUp) - met.pt*np.sin(met.phi)
-        met_name_map = {
-            'METpt': 'pt',
-            'METphi': 'phi',
-            'JetPt': 'pt',
-            'JetPhi': 'phi',
-            'ptRaw': 'pt_raw',
-            'UnClusteredEnergyDeltaX': 'MetUnclustEnUpDeltaX',
-            'UnClusteredEnergyDeltaY': 'MetUnclustEnUpDeltaY',
-        }
         type1_jets = jets[(jets.pt > 15) & ((jets.neEmEF + jets.chEmEF) < 0.9)]
-        met = CorrectedMETFactory(met_name_map).build(met, type1_jets)
+        met = met_factory.build(met, type1_jets)
 
         ###
         # Muon momentum scale (data and simulation) and resolution (simulation), applied here with the
@@ -414,27 +352,14 @@ class AnalysisProcessor(processor.ProcessorABC):
         # The corrected muon pT is not propagated to the missing transverse momentum.
         ###
 
-        import contextlib, io
         MuonScaRe, muon_cset = self._corrections['get_mu_pt_sf'](self._year)
-        def correct_muons(variation='nominal'):
-            mu = events.Muon
-            # The module prints a message for every chunk with muons outside 26-200 GeV: silenced here.
-            with contextlib.redirect_stdout(io.StringIO()):
-                if isData:
-                    pt = MuonScaRe.pt_scale(1, mu.pt, mu.eta, mu.phi, mu.charge, muon_cset, nested=True)
-                else:
-                    pt_scaled = MuonScaRe.pt_scale(0, mu.pt, mu.eta, mu.phi, mu.charge, muon_cset, nested=True)
-                    pt = MuonScaRe.pt_resol(pt_scaled, mu.eta, mu.phi, mu.nTrackerLayers, events.event, events.luminosityBlock, muon_cset, nested=True)
-                    if variation == 'scaleUp':
-                        pt = MuonScaRe.pt_scale_var(pt, mu.eta, mu.phi, mu.charge, 'up', muon_cset, nested=True)
-                    elif variation == 'scaleDown':
-                        pt = MuonScaRe.pt_scale_var(pt, mu.eta, mu.phi, mu.charge, 'dn', muon_cset, nested=True)
-                    elif variation == 'resolutionUp':
-                        pt = MuonScaRe.pt_resol_var(pt_scaled, pt, mu.eta, 'up', muon_cset, nested=True)
-                    elif variation == 'resolutionDown':
-                        pt = MuonScaRe.pt_resol_var(pt_scaled, pt, mu.eta, 'dn', muon_cset, nested=True)
-            return ak.with_field(mu, pt, 'pt')
-        muons = correct_muons()
+        muons = events.Muon
+        if isData:
+            muons['pt'] = MuonScaRe.pt_scale(1, muons.pt, muons.eta, muons.phi, muons.charge, muon_cset, nested=True)
+        else:
+            pt_scaled  = MuonScaRe.pt_scale(0, muons.pt, muons.eta, muons.phi, muons.charge, muon_cset, nested=True)
+            pt_smeared = MuonScaRe.pt_resol(pt_scaled, muons.eta, muons.phi, muons.nTrackerLayers, events.event, events.luminosityBlock, muon_cset, nested=True)
+            muons['pt'] = pt_smeared
 
         ###
         # One pass over the events for the nominal collections and, in simulation, one for each
@@ -444,7 +369,7 @@ class AnalysisProcessor(processor.ProcessorABC):
         nominal = {"Jet": jets, "SubJet": subjets, "FatJet": fatjets, "PuppiMET": met, "Muon": muons}
         shifts = [(nominal, None)]
         if self._systematics and not isData and self._mode == 'analysis':
-            for variation in [f'JES_{source}' for source in self._jes_sources] + ['JER']:
+            for variation in [f'JES_{source}' for source in jes_sources] + ['JER']:
                 for direction, label in [('up', 'Up'), ('down', 'Down')]:
                     shifts.append((
                         {
@@ -460,9 +385,24 @@ class AnalysisProcessor(processor.ProcessorABC):
                 ({**nominal, "PuppiMET": met.MET_UnclusteredEnergy.up}, "UESUp"),
                 ({**nominal, "PuppiMET": met.MET_UnclusteredEnergy.down}, "UESDown"),
             ])
-            for variation in self._muon_variations:
-                for label in ['Up', 'Down']:
-                    shifts.append(({**nominal, "Muon": correct_muons(variation+label)}, 'muon_'+variation+label))
+
+            # Muon momentum scale and resolution variations, each on its own copy of the muons
+            muons_scaleUp = events.Muon
+            muons_scaleUp['pt'] = MuonScaRe.pt_scale_var(pt_smeared, muons.eta, muons.phi, muons.charge, 'up', muon_cset, nested=True)
+            shifts.append(({**nominal, "Muon": muons_scaleUp}, 'muon_scaleUp'))
+
+            muons_scaleDown = events.Muon
+            muons_scaleDown['pt'] = MuonScaRe.pt_scale_var(pt_smeared, muons.eta, muons.phi, muons.charge, 'dn', muon_cset, nested=True)
+            shifts.append(({**nominal, "Muon": muons_scaleDown}, 'muon_scaleDown'))
+
+            muons_resolutionUp = events.Muon
+            muons_resolutionUp['pt'] = MuonScaRe.pt_resol_var(pt_scaled, pt_smeared, muons.eta, 'up', muon_cset, nested=True)
+            shifts.append(({**nominal, "Muon": muons_resolutionUp}, 'muon_resolutionUp'))
+
+            muons_resolutionDown = events.Muon
+            muons_resolutionDown['pt'] = MuonScaRe.pt_resol_var(pt_scaled, pt_smeared, muons.eta, 'dn', muon_cset, nested=True)
+            shifts.append(({**nominal, "Muon": muons_resolutionDown}, 'muon_resolutionDown'))
+
         return processor.accumulate(self.process_shift(update(events, collections), name) for collections, name in shifts)
 
     def process_shift(self, events, shift_name):
@@ -800,8 +740,8 @@ class AnalysisProcessor(processor.ProcessorABC):
         #Calculating weights
         ###
 
-        # Filled in simulation only: weights that depend on the region, and theory variations
-        trig, ids, reco, theory = {}, {}, {}, {}
+        # Filled in simulation only: weights that depend on the region
+        trig, ids, reco = {}, {}, {}
 
         # No event weight is computed in 'btag' mode: the efficiency maps are filled unweighted (BTV)
         if not isData and self._mode == 'analysis':
@@ -825,18 +765,27 @@ class AnalysisProcessor(processor.ProcessorABC):
             # NLO electroweak correction for V+jets samples generated at NLO in QCD, as a function of the
             # generator-level boson pT, with its up/down variation as uncertainty (one nuisance per process).
             # Events without a generator-level boson are left uncorrected.
-            nlo_ewk = np.ones(len(events), dtype='float')
-            nlo_ewk_up = np.ones(len(events), dtype='float')
+            nlo_ewk      = np.ones(len(events), dtype='float')
+            nlo_ewk_up   = np.ones(len(events), dtype='float')
             nlo_ewk_down = np.ones(len(events), dtype='float')
-            nlo_ewk_name = None
-            for key, process, bosons in [('WtoLNu', 'w', genWs), ('DYto2L', 'dy', genDYs), ('Zto2Nu', 'z', genZs)]:
-                if key not in dataset: continue
-                has_boson = ak.to_numpy(ak.num(bosons, axis=1)>0)
-                boson_pt = ak.firsts(bosons).pt
-                nlo_ewk      = np.where(has_boson, get_nlo_ewk_weight(process, boson_pt), 1.)
-                nlo_ewk_up   = np.where(has_boson, get_nlo_ewk_weight(process, boson_pt, 'up'), 1.)
-                nlo_ewk_down = np.where(has_boson, get_nlo_ewk_weight(process, boson_pt, 'down'), 1.)
-                nlo_ewk_name = 'ewkW' if process=='w' else 'ewkZ'
+            if 'WtoLNu' in dataset:
+                has_boson    = ak.to_numpy(ak.num(genWs, axis=1) > 0)
+                boson_pt     = ak.firsts(genWs).pt
+                nlo_ewk      = np.where(has_boson, get_nlo_ewk_weight('w', boson_pt), 1.)
+                nlo_ewk_up   = np.where(has_boson, get_nlo_ewk_weight('w', boson_pt, 'up'), 1.)
+                nlo_ewk_down = np.where(has_boson, get_nlo_ewk_weight('w', boson_pt, 'down'), 1.)
+            elif 'DYto2L' in dataset:
+                has_boson    = ak.to_numpy(ak.num(genDYs, axis=1) > 0)
+                boson_pt     = ak.firsts(genDYs).pt
+                nlo_ewk      = np.where(has_boson, get_nlo_ewk_weight('dy', boson_pt), 1.)
+                nlo_ewk_up   = np.where(has_boson, get_nlo_ewk_weight('dy', boson_pt, 'up'), 1.)
+                nlo_ewk_down = np.where(has_boson, get_nlo_ewk_weight('dy', boson_pt, 'down'), 1.)
+            elif 'Zto2Nu' in dataset:
+                has_boson    = ak.to_numpy(ak.num(genZs, axis=1) > 0)
+                boson_pt     = ak.firsts(genZs).pt
+                nlo_ewk      = np.where(has_boson, get_nlo_ewk_weight('z', boson_pt), 1.)
+                nlo_ewk_up   = np.where(has_boson, get_nlo_ewk_weight('z', boson_pt, 'up'), 1.)
+                nlo_ewk_down = np.where(has_boson, get_nlo_ewk_weight('z', boson_pt, 'down'), 1.)
 
             ###
             # Calculate PU weight and systematic variations
@@ -916,9 +865,10 @@ class AnalysisProcessor(processor.ProcessorABC):
             if hasattr(events, "L1PreFiringWeight"): 
                 weights.add('prefiring', events.L1PreFiringWeight.Nom, events.L1PreFiringWeight.Up, events.L1PreFiringWeight.Dn)
             weights.add('genw',events.genWeight)
-            weights.add('nlo_ewk',nlo_ewk)
-            if nlo_ewk_name is not None:
-                weights.add(nlo_ewk_name, np.ones(len(events), dtype='float'), nlo_ewk_up/nlo_ewk, nlo_ewk_down/nlo_ewk)
+            if 'WtoLNu' in dataset:
+                weights.add('ewkW', nlo_ewk, nlo_ewk_up, nlo_ewk_down)
+            if 'DYto2L' in dataset or 'Zto2Nu' in dataset:
+                weights.add('ewkZ', nlo_ewk, nlo_ewk_up, nlo_ewk_down)
             weights.add('pileup',pu)
             # The trigger, lepton ID and electron reconstruction weights depend on the region:
             # they are applied when the histograms of each region are filled (see fill).
@@ -932,20 +882,35 @@ class AnalysisProcessor(processor.ProcessorABC):
             #weights.add('btagSFlight_uncorrelated',np.ones(len(events), dtype='float'), btagSFlight_uncorrelatedUp/btagSF, btagSFlight_uncorrelatedDown/btagSF)
 
             ###
-            # Scale, PDF and parton-shower variations: per-event generator weights, relative to the
-            # nominal one. Each entry multiplies the nominal event weight and fills its own template.
-            # Samples without a branch are skipped; shorter arrays are completed with 1.
-            # Only in the pass with the nominal jet collections.
+            # Scale, PDF and parton-shower variations: per-event generator weights, relative to the nominal one.
+            # LHEScaleWeight, 9 entries (muR, muF): [0] (0.5, 0.5), [1] (0.5, 1), [3] (1, 0.5), [5] (1, 2), [7] (2, 1), [8] (2, 2)
+            # PSWeight, 4 entries: [0] ISR up, [1] FSR up, [2] ISR down, [3] FSR down
+            # LHEPdfWeight, 103 entries: [1]-[100] Hessian members, [101] and [102] alpha_S down and up
+            # Samples without these weights are skipped. Only in the pass with the nominal collections.
             ###
 
+            ones = np.ones(len(events), dtype='float')
             if self._systematics and shift_name is None:
-                genw = ak.to_numpy(events.genWeight)
-                for label, branch, n in self._theory_weights:
-                    if branch not in events.fields: continue
-                    variations = ak.to_numpy(ak.fill_none(ak.pad_none(events[branch], n, clip=True), 1.))
-                    for i in range(n):
-                        theory[f'{label}_{i}'] = variations[:, i]
-                        output['sumw_theory'][f'{label}_{i}'] = float(np.sum(genw*variations[:, i]))
+
+                if hasattr(events, 'LHEScaleWeight') and ak.all(ak.num(events.LHEScaleWeight, axis=1) == 9):
+                    weights.add('muR',    ones, events.LHEScaleWeight[:, 7], events.LHEScaleWeight[:, 1])
+                    weights.add('muF',    ones, events.LHEScaleWeight[:, 5], events.LHEScaleWeight[:, 3])
+                    weights.add('muRmuF', ones, events.LHEScaleWeight[:, 8], events.LHEScaleWeight[:, 0])
+
+                if hasattr(events, 'PSWeight') and ak.all(ak.num(events.PSWeight, axis=1) == 4):
+                    weights.add('ISR', ones, events.PSWeight[:, 0], events.PSWeight[:, 2])
+                    weights.add('FSR', ones, events.PSWeight[:, 1], events.PSWeight[:, 3])
+
+                if hasattr(events, 'LHEPdfWeight') and ak.all(ak.num(events.LHEPdfWeight, axis=1) == 103):
+                    weights.add('alphaS', ones, events.LHEPdfWeight[:, 102], events.LHEPdfWeight[:, 101])
+                    for i in range(1, 101):
+                        weights.add(f'pdf{i}', ones, events.LHEPdfWeight[:, i])
+
+                # Sum of generator weights for each of these variations (see make_output)
+                for systematic in weights.variations:
+                    name = systematic.removesuffix('Up').removesuffix('Down')
+                    if name.startswith(('muR', 'muF', 'ISR', 'FSR', 'alphaS', 'pdf')):
+                        output['sumw_theory'][systematic] = float(np.sum(weights.partial_weight(include=['genw', name], modifier=systematic)))
             
 
         
@@ -1032,8 +997,6 @@ class AnalysisProcessor(processor.ProcessorABC):
             sname = 'nominal' if systematic is None else systematic
             if systematic in weights.variations:
                 weight = weights.weight(modifier=systematic)[cut]
-            elif systematic in theory:
-                weight = weights.weight()[cut]*theory[systematic][cut]
             else:
                 weight = weights.weight()[cut]
             if not isData:
@@ -1117,7 +1080,7 @@ class AnalysisProcessor(processor.ProcessorABC):
                     )
 
         if shift_name is None:
-            systematics = [None] + list(weights.variations) + list(theory)
+            systematics = [None] + list(weights.variations)
         else:
             systematics = [shift_name]
             

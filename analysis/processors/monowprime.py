@@ -134,7 +134,7 @@ class AnalysisProcessor(processor.ProcessorABC):
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.StrCategory([], name='systematic', growth=True),
                 hist.axis.Variable([250,310,370,470,590,840,1020,1250,3000], name='recoil', label=r'$U$ [GeV]'),
-                hist.axis.Variable([40,50,60,70,80,90,100,110,120,130,150,160,180,200,220,240,300], name='fjmass', label=r'AK8 Jet $m_{sd}$'),
+                hist.axis.Regular(15, 150, 1850, name='mWprime', label=r"W' candidate mass [GeV]"),
                 hist.axis.Integer(0, 2, name='ntoptaggable', label='Top-taggable AK8 jets', underflow=False),
                 storage=hist.storage.Weight(),
             ),
@@ -1005,7 +1005,7 @@ class AnalysisProcessor(processor.ProcessorABC):
                   region=region,
                   systematic=sname,
                   recoil=normalize(u[region].r, cut),
-                  fjmass=normalize(leading_fj.msd_corr, cut),
+                  mWprime=normalize(mWprime, cut),
                   ntoptaggable=normalize(fj_ntoptaggable, cut),
                   weight=weight
             )

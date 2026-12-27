@@ -109,7 +109,7 @@ if __name__ == '__main__':
     parser.add_option('-d', '--dataset', help='dataset', dest='dataset')
     parser.add_option('-e', '--executor', help="'futures' (default, local processes), 'dask' (the cluster of coffea-casa), 'gateway' (Dask Gateway, Purdue AF) or 'lxplus' (HTCondor at CERN)", dest='executor', default='futures')
     parser.add_option('-n', '--cores', help="With 'gateway' and 'lxplus', when the cluster is created here: cores of each worker (default 1: workers with more cores were measured 3 to 4 times slower for the same total)", dest='cores', type=int, default=1)
-    parser.add_option('-g', '--memory', help="With 'gateway' and 'lxplus', when the cluster is created here: memory of each worker in GiB (default 6)", dest='memory', type=float, default=6)
+    parser.add_option('-g', '--memory', help="With 'gateway' and 'lxplus', when the cluster is created here: memory of each worker in GiB (default 3; at CERN a job asking for more is charged, and given, one more core every 3 GiB)", dest='memory', type=float, default=3)
     parser.add_option('-f', '--flavour', help="With 'lxplus': HTCondor job flavour, i.e. the longest life of a worker (espresso 20 min, microcentury 1 h, longlunch 2 h, workday 8 h, tomorrow 1 d; default workday)", dest='flavour', default='workday')
     parser.add_option('-o', '--port', help="With 'lxplus': port of the Dask scheduler on this node (default 8786; choose another one if it is taken)", dest='port', type=int, default=8786)
     parser.add_option('-s', '--scheduler', help='Address of the Dask scheduler', dest='scheduler', default='tls://localhost:8786')

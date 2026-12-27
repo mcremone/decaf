@@ -277,12 +277,25 @@ class AnalysisProcessor(processor.ProcessorABC):
         for flag in AnalysisProcessor.met_filters[self._year]:
             met_filters = met_filters & ak.to_numpy(events.Flag[flag])
 
-        trigger = np.zeros(len(events), dtype='bool')
-        for path in self._met_triggers[self._year] + self._singleelectron_triggers[self._year]:
+        # The pTmiss triggers (signal and muon regions) and the electron ones (electron region). An event is
+        # kept if it fires either; each region then asks for its own (see the region definitions).
+        met_triggers = np.zeros(len(events), dtype='bool')
+        for path in self._met_triggers[self._year]:
             if not hasattr(events.HLT, path): continue
-            trigger = trigger | ak.to_numpy(events.HLT[path])
+            met_triggers = met_triggers | ak.to_numpy(events.HLT[path])
 
-        selected = lumimask & met_filters & trigger
+        singleelectron_triggers = np.zeros(len(events), dtype='bool')
+        for path in self._singleelectron_triggers[self._year]:
+            if not hasattr(events.HLT, path): continue
+            singleelectron_triggers = singleelectron_triggers | ak.to_numpy(events.HLT[path])
+
+        selected = lumimask & met_filters & (met_triggers | singleelectron_triggers)
+
+        # Empty histograms of the output; the sum of generator weights is filled below
+        if self._btag:
+            output = self.make_btag_output()
+        else:
+            output = self.make_output()
 
         # One entry for each pass over the events: the collections that replace the nominal ones, and the
         # name of the variation. The first is the nominal pass, with nothing replaced.
@@ -314,9 +327,8 @@ class AnalysisProcessor(processor.ProcessorABC):
         # the one of each theory variation, which changes the generator weights. It normalises the histograms
         # to cross section and luminosity (macros/scale.py). For each theory variation, the pass over the
         # events gets the varied generator weights of the selected events.
-        sumw = hist.Hist(hist.axis.StrCategory([], name='systematic', growth=True), storage=hist.storage.Double())
         if not isData and not self._btag:
-            sumw.fill(systematic='nominal', weight=ak.sum(events.genWeight))
+            output['sumw'].fill(systematic='nominal', weight=ak.sum(events.genWeight))
             
             # Factor of each theory variation with respect to the nominal generator weight, for each event
             if self._systematics:
@@ -325,20 +337,20 @@ class AnalysisProcessor(processor.ProcessorABC):
                 # LHEScaleWeight (muR, muF): [0] (0.5, 0.5), [1] (0.5, 1), [3] (1, 0.5), [4] (1, 1), [5] (1, 2), [7] (2, 1), [8] (2, 2)
                 if hasattr(events, 'LHEScaleWeight') and ak.all(ak.num(events.LHEScaleWeight, axis=1) == 9):
                     seven_points = events.LHEScaleWeight[:, [0, 1, 3, 4, 5, 7, 8]]
-                    sumw.fill(systematic='scaleUp', weight=ak.sum(events.genWeight*ak.max(seven_points, axis=1)))
+                    output['sumw'].fill(systematic='scaleUp', weight=ak.sum(events.genWeight*ak.max(seven_points, axis=1)))
                     shifts.append(({"genWeight": (events.genWeight*ak.max(seven_points, axis=1))[selected]}, "scaleUp"))
-                    sumw.fill(systematic='scaleDown', weight=ak.sum(events.genWeight*ak.min(seven_points, axis=1)))
+                    output['sumw'].fill(systematic='scaleDown', weight=ak.sum(events.genWeight*ak.min(seven_points, axis=1)))
                     shifts.append(({"genWeight": (events.genWeight*ak.min(seven_points, axis=1))[selected]}, "scaleDown"))
     
                 # Parton shower. PSWeight: [0] ISR up, [1] FSR up, [2] ISR down, [3] FSR down
                 if hasattr(events, 'PSWeight') and ak.all(ak.num(events.PSWeight, axis=1) == 4):
-                    sumw.fill(systematic='ISRUp', weight=ak.sum(events.genWeight*events.PSWeight[:, 0]))
+                    output['sumw'].fill(systematic='ISRUp', weight=ak.sum(events.genWeight*events.PSWeight[:, 0]))
                     shifts.append(({"genWeight": (events.genWeight*events.PSWeight[:, 0])[selected]}, "ISRUp"))
-                    sumw.fill(systematic='ISRDown', weight=ak.sum(events.genWeight*events.PSWeight[:, 2]))
+                    output['sumw'].fill(systematic='ISRDown', weight=ak.sum(events.genWeight*events.PSWeight[:, 2]))
                     shifts.append(({"genWeight": (events.genWeight*events.PSWeight[:, 2])[selected]}, "ISRDown"))
-                    sumw.fill(systematic='FSRUp', weight=ak.sum(events.genWeight*events.PSWeight[:, 1]))
+                    output['sumw'].fill(systematic='FSRUp', weight=ak.sum(events.genWeight*events.PSWeight[:, 1]))
                     shifts.append(({"genWeight": (events.genWeight*events.PSWeight[:, 1])[selected]}, "FSRUp"))
-                    sumw.fill(systematic='FSRDown', weight=ak.sum(events.genWeight*events.PSWeight[:, 3]))
+                    output['sumw'].fill(systematic='FSRDown', weight=ak.sum(events.genWeight*events.PSWeight[:, 3]))
                     shifts.append(({"genWeight": (events.genWeight*events.PSWeight[:, 3])[selected]}, "FSRDown"))
     
                 # Parton distribution functions and alpha_S, combined in quadrature for each event.
@@ -348,19 +360,15 @@ class AnalysisProcessor(processor.ProcessorABC):
                     pdf_unc     = np.sqrt(ak.sum((pdf_members - 1)**2, axis=1))
                     alphas_unc  = abs(events.LHEPdfWeight[:, 102] - events.LHEPdfWeight[:, 101])/2
                     pdfas_unc   = np.sqrt(pdf_unc**2 + alphas_unc**2)
-                    sumw.fill(systematic='pdfUp', weight=ak.sum(events.genWeight*(1 + pdfas_unc)))
+                    output['sumw'].fill(systematic='pdfUp', weight=ak.sum(events.genWeight*(1 + pdfas_unc)))
                     shifts.append(({"genWeight": (events.genWeight*(1 + pdfas_unc))[selected]}, "pdfUp"))
-                    sumw.fill(systematic='pdfDown', weight=ak.sum(events.genWeight*(1 - pdfas_unc)))
+                    output['sumw'].fill(systematic='pdfDown', weight=ak.sum(events.genWeight*(1 - pdfas_unc)))
                     shifts.append(({"genWeight": (events.genWeight*(1 - pdfas_unc))[selected]}, "pdfDown"))
 
         events = events[selected]
 
-        # Chunks in which no event is selected: the sum of generator weights is still recorded
+        # Chunks in which no event is selected: the sum of generator weights is still returned
         if len(events) == 0:
-            if self._btag:
-                return self.make_btag_output()
-            output = self.make_output()
-            output['sumw'] = sumw
             return output
 
         ###
@@ -443,7 +451,16 @@ class AnalysisProcessor(processor.ProcessorABC):
         # A theory variation replaces genWeight by genWeight times its per-event factor.
         ###
 
-        nominal = {"Jet": jets, "SubJet": subjets, "FatJet": fatjets, "PuppiMET": met, "Muon": muons}
+        # The two trigger decisions of the selected events travel with the collections, for the region definitions
+        nominal = {
+            "Jet": jets,
+            "SubJet": subjets,
+            "FatJet": fatjets,
+            "PuppiMET": met,
+            "Muon": muons,
+            "met_triggers": met_triggers[selected],
+            "singleelectron_triggers": singleelectron_triggers[selected],
+        }
         if self._systematics and not isData and not self._btag:
             for variation in [f'JES_{source}' for source in self._jes_sources] + ['JER']:
                 for direction, label in [('up', 'Up'), ('down', 'Down')]:
@@ -478,11 +495,9 @@ class AnalysisProcessor(processor.ProcessorABC):
                 muons = ak.with_field(muons, MuonScaRe.pt_resol_var(pt_scaled, pt_smeared, muons.eta, 'dn', muon_cset, nested=True), 'pt')
                 shifts.append(({**nominal, "Muon": muons}, 'muon_resolutionDown'))
 
-        # Each pass: the nominal collections, with the ones of the variation in their place
-        output = processor.accumulate(self.process_shift(update(events, {**nominal, **collections}), name) for collections, name in shifts)
-        if not self._btag:
-            output['sumw'] = sumw
-        return output
+        # Each pass: the nominal collections, with the ones of the variation in their place.
+        # Their histograms are added to the output, which holds the sum of generator weights.
+        return processor.accumulate([output] + [self.process_shift(update(events, {**nominal, **collections}), name) for collections, name in shifts])
 
     def process_shift(self, events, shift_name):
 
@@ -984,20 +999,11 @@ class AnalysisProcessor(processor.ProcessorABC):
         # Selections
         ###
 
-        # Luminosity sections, MET filters and "at least one trigger" are applied in process. Here, the
-        # trigger of each region: the pTmiss ones in the signal and muon regions, the electron ones in the
-        # electron region.
-        triggers = np.zeros(len(events), dtype='bool')
-        for path in self._met_triggers[self._year]:
-            if not hasattr(events.HLT, path): continue
-            triggers = triggers | events.HLT[path]
-        selection.add('met_triggers', triggers)
-
-        triggers = np.zeros(len(events), dtype='bool')
-        for path in self._singleelectron_triggers[self._year]:
-            if not hasattr(events.HLT, path): continue
-            triggers = triggers | events.HLT[path]
-        selection.add('singleelectron_triggers', triggers)
+        # Luminosity sections, MET filters and "at least one trigger" are applied in process, where the two
+        # trigger decisions are computed. Here, the trigger of each region: the pTmiss ones in the signal
+        # and muon regions, the electron ones in the electron region.
+        selection.add('met_triggers', events.met_triggers)
+        selection.add('singleelectron_triggers', events.singleelectron_triggers)
 
         selection.add('iszeroL', (e_nloose==0)&(mu_nloose==0)&(tau_nloose==0)&(pho_nloose==0))
         selection.add('isoneM', (e_nloose==0)&(mu_ntight==1)&(mu_nloose==1)&(tau_nloose==0)&(pho_nloose==0))

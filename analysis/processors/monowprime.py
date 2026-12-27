@@ -131,8 +131,8 @@ class AnalysisProcessor(processor.ProcessorABC):
         # Not needed in 'btag' mode, which is the one producing these files.
         if not self._btag:
             self._btagmaps = {}
-            for filename in glob.glob('hists/btag_'+name+'/*.futures'):
-                dataset = os.path.basename(filename).replace('.futures', '')
+            for filename in glob.glob('hists/btag_'+name+'/*.coffea'):
+                dataset = os.path.basename(filename).replace('.coffea', '')
                 self._btagmaps[dataset] = load(filename)['maps']
 
         self.make_btag_output = lambda: {

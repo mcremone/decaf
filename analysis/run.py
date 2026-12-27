@@ -66,13 +66,20 @@ def run(processor_instance, samplefiles):
         executor = processor.DaskExecutor(client=Client(cluster))
     else:
         executor = processor.FuturesExecutor(workers=options.workers)
+    # Column cache (used by default, unless --nocache): the columns read from the input files are
+    # kept, with fast compression, in <cache folder>/<name> and reused by the runs that follow.
+    # The cache folder is analysis/cache unless given with --cachefolder. <name> is the name of the
+    # processor without the prefix of its mode (as the folder in hists/ of analysis mode, e.g.
+    # monowprime2024): the three modes share one cache. It is only found again with the same
+    # chunk size.
     cachestrategy = None
     if options.cache:
+        cache = os.path.abspath(options.cachefolder)+'/'+options.processor.removeprefix('btag_').removeprefix('cache_')
         # coffea asks for a new cache object for every chunk. The workers of the Dask cluster do
         # not have this repository, so the object is pickled together with its class, and every
         # chunk unpickles its own copy.
         cloudpickle.register_pickle_by_value(libs.columncache)
-        cachestrategy = partial(cloudpickle.loads, cloudpickle.dumps(ColumnCache(options.cache)))
+        cachestrategy = partial(cloudpickle.loads, cloudpickle.dumps(ColumnCache(cache)))
     runner = processor.Runner(executor=executor,
                               schema=NanoAODSchema,
                               skipbadfiles=True,
@@ -116,7 +123,8 @@ if __name__ == '__main__':
     parser.add_option('-w', '--workers', help="Number of local processes ('futures'), or of workers of the cluster created here ('gateway', 'lxplus')", dest='workers', type=int, default=8)
     parser.add_option('-c', '--chunksize', help='Number of events processed at a time (default 100000)', dest='chunksize', type=int, default=100000)
     parser.add_option('-x', '--maxchunks', help='For tests: stop after this number of chunks of each dataset (default: all)', dest='maxchunks', type=int, default=None)
-    parser.add_option('-k', '--cache', help='Folder, visible to all workers, where the columns read from the input files are kept with fast compression and reused (default: no cache). Only found again with the same chunk size.', dest='cache', default=None)
+    parser.add_option('-k', '--nocache', help="Do not use the column cache (it is used by default)", action='store_false', dest='cache', default=True)
+    parser.add_option('-a', '--cachefolder', help="Folder of the column caches, visible to all workers (default: cache, i.e. analysis/cache); the cache of a processor is its subfolder with the processor name, e.g. cache/monowprime2024", dest='cachefolder', default='cache')
     (options, args) = parser.parse_args()
     
     processor_instance=load('data/'+options.processor+'.processor')

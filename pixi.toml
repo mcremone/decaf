@@ -1,9 +1,9 @@
 # Software environment for the Purdue Analysis Facility, used by the session and by the Dask Gateway
 # workers. To be built once, in a folder that the workers mount (e.g. /work/users/<username>/decaf):
 #   pixi install
-# coffea is the same version as in the image "Coffea 2026.04.0" of coffea-casa; awkward, uproot and
-# numpy are newer here (the exact versions are in pixi.lock), so the .coffea and .processor files
-# have to be made again in this environment.
+# The versions follow the image "Coffea 2026.04.0" of coffea-casa, where the code was first run
+# (the exact ones are in pixi.lock). scipy has to stay at 1.17: coffea 2026.4.0 does not import
+# with newer ones.
 [workspace]
 name = "decaf"
 channels = ["conda-forge"]
@@ -12,6 +12,14 @@ platforms = ["linux-64"]
 [dependencies]
 python = "3.12.*"
 coffea = "2026.4.0.*"
+scipy = "1.17.*"           # newer ones break coffea 2026.4.0 (lookup_tools)
+numpy = "2.4.*"
+awkward = "2.9.*"
+numba = "0.65.*"
+pandas = "2.3.*"
+hist = "2.10.*"
+correctionlib = "2.8.*"
+vector = "1.8.*"
 dask-gateway = "*"
 prometheus_client = "*"   # required by Purdue AF on the workers
 zstandard = "*"           # column cache

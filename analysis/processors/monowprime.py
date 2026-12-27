@@ -55,15 +55,15 @@ class AnalysisProcessor(processor.ProcessorABC):
 
     def __init__(self, year, xsec, corrections, ids, common, btag, name=''):
 
-        # name: the name given to the processors (option -n). In 'analysis' mode, the output of the
-        # 'btag' mode is read from hists/btageff_monowprime<name>/.
+        # name: the name given to the processors (option -n). Without the btag option, the output of the
+        # run with the btag option is read from hists/btag_monowprime<name>/.
 
-        # mode 'analysis': templates and control histograms, with the b-tagging event weight.
-        # mode 'btag':     b-tagging efficiency maps only (simulation, nominal collections, no event
-        #                  weights), filled in the phase space of the signal regions without their
-        #                  b-tag requirements. To be run once, before the analysis mode, which reads the
-        #                  maps back through BTagCorrector (BTV: efficiencies must be derived in the
-        #                  phase space of the analysis and per group of processes; here per dataset).
+        # btag False: templates and control histograms, with the b-tagging event weight.
+        # btag True:  b-tagging efficiency maps only (simulation, nominal collections, no event
+        #             weights), filled in the phase space of the signal regions without their
+        #             b-tag requirements. To be run once, before the run without the option, which reads
+        #             the maps back through BTagCorrector (BTV: efficiencies must be derived in the
+        #             phase space of the analysis and per group of processes; here per dataset).
         self._btag = btag
         self._year = year
         self._lumi = 1000.*float(AnalysisProcessor.lumis[year])
@@ -131,7 +131,7 @@ class AnalysisProcessor(processor.ProcessorABC):
         # Not needed in 'btag' mode, which is the one producing these files.
         if not self._btag:
             self._btagmaps = {}
-            for filename in glob.glob('hists/btag_'+name+'/*.coffea'):
+            for filename in glob.glob('hists/btag_monowprime'+name+'/*.coffea'):
                 dataset = os.path.basename(filename).replace('.coffea', '')
                 self._btagmaps[dataset] = load(filename)['maps']
 
@@ -190,27 +190,9 @@ class AnalysisProcessor(processor.ProcessorABC):
                 hist.axis.Integer(0, 2, name='ntoptaggable', label='Top-taggable AK8 jets', underflow=False, overflow=False),
                 storage=hist.storage.Weight(),
             ),
-            'met': hist.Hist(
+            'recoil': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
-                hist.axis.Regular(30,0,600, name='met', label='MET'),
-                hist.axis.Integer(0, 2, name='ntoptaggable', label='Top-taggable AK8 jets', underflow=False, overflow=False),
-                storage=hist.storage.Weight(),
-            ),
-            'metphi': hist.Hist(
-                hist.axis.StrCategory([], name='region', growth=True),
-                hist.axis.Regular(35,-3.5,3.5, name='metphi', label='MET phi'),
-                hist.axis.Integer(0, 2, name='ntoptaggable', label='Top-taggable AK8 jets', underflow=False, overflow=False),
-                storage=hist.storage.Weight(),
-            ),
-            'mindphimet': hist.Hist(
-                hist.axis.StrCategory([], name='region', growth=True),
-                hist.axis.Regular(30,0,3.5, name='mindphimet', label='Min dPhi(MET,AK4s)'),
-                hist.axis.Integer(0, 2, name='ntoptaggable', label='Top-taggable AK8 jets', underflow=False, overflow=False),
-                storage=hist.storage.Weight(),
-            ),
-            'minDphimet': hist.Hist(
-                hist.axis.StrCategory([], name='region', growth=True),
-                hist.axis.Regular(30,0,3.5, name='minDphimet', label='Min dPhi(MET,AK8s)'),
+                hist.axis.Regular(30,250,1000, name='recoil', label=r'$U$ [GeV]'),
                 hist.axis.Integer(0, 2, name='ntoptaggable', label='Top-taggable AK8 jets', underflow=False, overflow=False),
                 storage=hist.storage.Weight(),
             ),
@@ -220,33 +202,9 @@ class AnalysisProcessor(processor.ProcessorABC):
                 hist.axis.Integer(0, 2, name='ntoptaggable', label='Top-taggable AK8 jets', underflow=False, overflow=False),
                 storage=hist.storage.Weight(),
             ),
-            'j1eta': hist.Hist(
-                hist.axis.StrCategory([], name='region', growth=True),
-                hist.axis.Regular(35,-3.5,3.5, name='j1eta', label='AK4 Leading Jet Eta'),
-                hist.axis.Integer(0, 2, name='ntoptaggable', label='Top-taggable AK8 jets', underflow=False, overflow=False),
-                storage=hist.storage.Weight(),
-            ),
-            'j1phi': hist.Hist(
-                hist.axis.StrCategory([], name='region', growth=True),
-                hist.axis.Regular(35,-3.5,3.5, name='j1phi', label='AK4 Leading Jet Phi'),
-                hist.axis.Integer(0, 2, name='ntoptaggable', label='Top-taggable AK8 jets', underflow=False, overflow=False),
-                storage=hist.storage.Weight(),
-            ),
             'fj1pt': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.Regular(30,160.,1250., name='fj1pt', label='AK8 Leading SoftDrop Jet Pt'),
-                hist.axis.Integer(0, 2, name='ntoptaggable', label='Top-taggable AK8 jets', underflow=False, overflow=False),
-                storage=hist.storage.Weight(),
-            ),
-            'fj1eta': hist.Hist(
-                hist.axis.StrCategory([], name='region', growth=True),
-                hist.axis.Regular(35,-3.5,3.5, name='fj1eta', label='AK8 Leading SoftDrop Jet Eta'),
-                hist.axis.Integer(0, 2, name='ntoptaggable', label='Top-taggable AK8 jets', underflow=False, overflow=False),
-                storage=hist.storage.Weight(),
-            ),
-            'fj1phi': hist.Hist(
-                hist.axis.StrCategory([], name='region', growth=True),
-                hist.axis.Regular(35,-3.5,3.5, name='fj1phi', label='AK8 Leading SoftDrop Jet Phi'),
                 hist.axis.Integer(0, 2, name='ntoptaggable', label='Top-taggable AK8 jets', underflow=False, overflow=False),
                 storage=hist.storage.Weight(),
             ),
@@ -259,12 +217,6 @@ class AnalysisProcessor(processor.ProcessorABC):
             'nbtagM': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.IntCategory([0, 1, 2, 3, 4, 5, 6], name='nbtagM', label='AK4 Number of UParT Medium b-tagged Jets'),
-                hist.axis.Integer(0, 2, name='ntoptaggable', label='Top-taggable AK8 jets', underflow=False, overflow=False),
-                storage=hist.storage.Weight(),
-            ),
-            'nfjclean': hist.Hist(
-                hist.axis.StrCategory([], name='region', growth=True),
-                hist.axis.IntCategory([0, 1, 2, 3, 4], name='nfjclean', label='AK8 Number of Cleaned Jets'),
                 hist.axis.Integer(0, 2, name='ntoptaggable', label='Top-taggable AK8 jets', underflow=False, overflow=False),
                 storage=hist.storage.Weight(),
             ),
@@ -286,12 +238,6 @@ class AnalysisProcessor(processor.ProcessorABC):
                 hist.axis.Integer(0, 2, name='ntoptaggable', label='Top-taggable AK8 jets', underflow=False, overflow=False),
                 storage=hist.storage.Weight(),
             ),
-            'mWprime': hist.Hist(
-                hist.axis.StrCategory([], name='region', growth=True),
-                hist.axis.Regular(50,0,2500, name='mWprime', label=r"W' candidate mass [GeV]"),
-                hist.axis.Integer(0, 2, name='ntoptaggable', label='Top-taggable AK8 jets', underflow=False, overflow=False),
-                storage=hist.storage.Weight(),
-            ),
             'mTb': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.Regular(30,0,600, name='mTb', label=r'$m_{T}^{b}$ [GeV]'),
@@ -307,12 +253,6 @@ class AnalysisProcessor(processor.ProcessorABC):
             'l1eta': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.Regular(48,-2.4,2.4, name='l1eta', label='Leading Lepton Eta'),
-                hist.axis.Integer(0, 2, name='ntoptaggable', label='Top-taggable AK8 jets', underflow=False, overflow=False),
-                storage=hist.storage.Weight(),
-            ),
-            'l1phi': hist.Hist(
-                hist.axis.StrCategory([], name='region', growth=True),
-                hist.axis.Regular(64,-3.2,3.2, name='l1phi', label='Leading Lepton Phi'),
                 hist.axis.Integer(0, 2, name='ntoptaggable', label='Top-taggable AK8 jets', underflow=False, overflow=False),
                 storage=hist.storage.Weight(),
             ),
@@ -1049,21 +989,12 @@ class AnalysisProcessor(processor.ProcessorABC):
                     'mindphirecoil':          ak.min(abs(u[region].delta_phi(j_clean.T)), axis=1,mask_identity=False),
                     'minDphirecoil':          ak.min(abs(u[region].delta_phi(fj_clean.T)), axis=1,mask_identity=False),
                     'CaloMinusPfOverRecoil':  abs(calomet.pt - met.pt) / u[region].r,
-                    'met':                    met.pt,
-                    'metphi':                 met.phi,
-                    'mindphimet':             ak.min(abs(met.delta_phi(j_clean.T)), axis=1,mask_identity=False),
-                    'minDphimet':             ak.min(abs(met.delta_phi(fj_clean.T)), axis=1,mask_identity=False),
+                    'recoil':                 u[region].r,
                     'j1pt':                   leading_j.pt,
-                    'j1eta':                  leading_j.eta,
-                    'j1phi':                  leading_j.phi,
                     'fj1pt':                  leading_fj.pt,
-                    'fj1eta':                 leading_fj.eta,
-                    'fj1phi':                 leading_fj.phi,
                     'njets':                  j_nclean,
                     'nbtagM':                 j_nbtagM,
-                    'nfjclean':               fj_nclean,
                     'mTb':                    mTb[region],
-                    'mWprime':                mWprime,
                     'wmass':                  wmass,
                     'topmass':                topmass,
                 }
@@ -1071,11 +1002,9 @@ class AnalysisProcessor(processor.ProcessorABC):
                     variables['mT']           = mT[region]
                 if 'e' in region:
                     variables['l1pt']      = leading_e.pt
-                    variables['l1phi']     = leading_e.phi
                     variables['l1eta']     = leading_e.eta
                 if 'm' in region:
                     variables['l1pt']      = leading_mu.pt
-                    variables['l1phi']     = leading_mu.phi
                     variables['l1eta']     = leading_mu.eta
                 for variable in output:
                     if variable not in variables:

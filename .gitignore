@@ -18,3 +18,4 @@ datacards
 results
 .pixi
 analysis/logs
+analysis/cache

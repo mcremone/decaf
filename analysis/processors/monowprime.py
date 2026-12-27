@@ -300,7 +300,7 @@ class AnalysisProcessor(processor.ProcessorABC):
 
         selected = lumimask & met_filters & (met_triggers | singleelectron_triggers)
 
-        # The column cache of this chunk, or None when run.py is told not to use it (--cache no)
+        # The column cache of this chunk, or None when run.py is told not to use it (--nocache)
         column_cache = events.attrs['@events_factory'].buffer_cache
 
         ###
@@ -311,7 +311,7 @@ class AnalysisProcessor(processor.ProcessorABC):
         ###
 
         if self._mode == 'cache':
-            assert column_cache is not None, 'This processor only fills the column cache: run.py --cache no makes no sense with it'
+            assert column_cache is not None, 'This processor only fills the column cache: run.py --nocache makes no sense with it'
             reader = events.attrs['@events_factory']._mapping
             chunk = events.attrs['@events_factory']._partition_key
 

@@ -495,7 +495,6 @@ class AnalysisProcessor(processor.ProcessorABC):
 
         isData = not hasattr(events, "genWeight")
         selection = PackedSelection(dtype="uint64")
-        weights = Weights(len(events), storeIndividual=True)
         if self._mode == 'btag':
             output = self.make_btag_output()
         else:
@@ -817,8 +816,13 @@ class AnalysisProcessor(processor.ProcessorABC):
         #Calculating weights
         ###
 
-        # Filled in simulation only: weights that depend on the region
-        trig, ids, reco = {}, {}, {}
+        # One set of event weights for each region, since the trigger and lepton weights depend on the region.
+        # In data, and in 'btag' mode (efficiency maps filled unweighted, BTV), nothing is added: all weights are 1.
+        weights = {
+            'sr':   Weights(len(events), storeIndividual=True),
+            'tmcr': Weights(len(events), storeIndividual=True),
+            'tecr': Weights(len(events), storeIndividual=True),
+        }
 
         # No event weight is computed in 'btag' mode: the efficiency maps are filled unweighted (BTV)
         if not isData and self._mode == 'analysis':
@@ -872,10 +876,11 @@ class AnalysisProcessor(processor.ProcessorABC):
             # Trigger efficiency weight
             ###
            
+            # Lepton weights are 1 for events without the lepton of the region (they do not pass its selection)
             trig = {
                 'sr':   get_met_trig_weight(self._year, met.pt),
-                'tmcr': get_met_trig_weight(self._year, u['tmcr'].r),
-                'tecr': get_ele_trig_weight(self._year, leading_e.eta+leading_e.deltaEtaSC, leading_e.pt),
+                'tmcr': ak.fill_none(get_met_trig_weight(self._year, u['tmcr'].r), 1.),
+                'tecr': ak.fill_none(get_ele_trig_weight(self._year, leading_e.eta+leading_e.deltaEtaSC, leading_e.pt), 1.),
             }
 
             ### 
@@ -884,8 +889,8 @@ class AnalysisProcessor(processor.ProcessorABC):
 
             ids ={
                 'sr':  np.ones(len(events), dtype='float'),
-                'tmcr': leading_mu.id_sf,
-                'tecr': leading_e.id_sf,
+                'tmcr': ak.fill_none(leading_mu.id_sf, 1.),
+                'tecr': ak.fill_none(leading_e.id_sf, 1.),
             }
            
             ###
@@ -895,7 +900,7 @@ class AnalysisProcessor(processor.ProcessorABC):
             reco = {
                 'sr': np.ones(len(events), dtype='float'),
                 'tmcr': np.ones(len(events), dtype='float'),
-                'tecr': leading_e.reco_sf,
+                'tecr': ak.fill_none(leading_e.reco_sf, 1.),
             }
 
             ###
@@ -904,7 +909,7 @@ class AnalysisProcessor(processor.ProcessorABC):
 
             isolation = {
                 'sr': np.ones(len(events), dtype='float'),
-                'tmcr': leading_mu.iso_sf,
+                'tmcr': ak.fill_none(leading_mu.iso_sf, 1.),
                 'tecr': np.ones(len(events), dtype='float'),
             }
 
@@ -951,21 +956,29 @@ class AnalysisProcessor(processor.ProcessorABC):
             # between periods and a part separate for each: the same lines, with 'up_correlated',
             # 'down_correlated', 'up_uncorrelated' and 'down_uncorrelated' in place of 'up' and 'down'.
 
-            if hasattr(events, "L1PreFiringWeight"): 
-                weights.add('prefiring', events.L1PreFiringWeight.Nom, events.L1PreFiringWeight.Up, events.L1PreFiringWeight.Dn)
-            weights.add('genw',events.genWeight)
-            weights.add('nlo_ewk', nlo_ewk, nlo_ewk_up, nlo_ewk_down)
-            weights.add('pileup',pu)
-            # The trigger, lepton ID and electron reconstruction weights depend on the region:
-            # they are applied when the histograms of each region are filled (see fill).
-            weights.add('btagSF',btagSF)
-            weights.add('btagSFbc',np.ones(len(events), dtype='float'), btagSFbcUp/btagSF, btagSFbcDown/btagSF)
-            weights.add('btagSFlight',np.ones(len(events), dtype='float'), btagSFlightUp/btagSF, btagSFlightDown/btagSF)
-            # Split for several data-taking periods (see above):
-            #weights.add('btagSFbc_correlated',np.ones(len(events), dtype='float'), btagSFbc_correlatedUp/btagSF, btagSFbc_correlatedDown/btagSF)
-            #weights.add('btagSFbc_uncorrelated',np.ones(len(events), dtype='float'), btagSFbc_uncorrelatedUp/btagSF, btagSFbc_uncorrelatedDown/btagSF)
-            #weights.add('btagSFlight_correlated',np.ones(len(events), dtype='float'), btagSFlight_correlatedUp/btagSF, btagSFlight_correlatedDown/btagSF)
-            #weights.add('btagSFlight_uncorrelated',np.ones(len(events), dtype='float'), btagSFlight_uncorrelatedUp/btagSF, btagSFlight_uncorrelatedDown/btagSF)
+            ###
+            # All the event weights, added here for each region
+            ###
+
+            ones = np.ones(len(events), dtype='float')
+            for region in weights:
+                if hasattr(events, "L1PreFiringWeight"):
+                    weights[region].add('prefiring', events.L1PreFiringWeight.Nom, events.L1PreFiringWeight.Up, events.L1PreFiringWeight.Dn)
+                weights[region].add('genw', events.genWeight)
+                weights[region].add('nlo_ewk', nlo_ewk, nlo_ewk_up, nlo_ewk_down)
+                weights[region].add('pileup', pu)
+                weights[region].add('trig', trig[region])
+                weights[region].add('ids', ids[region])
+                weights[region].add('reco', reco[region])
+                weights[region].add('isolation', isolation[region])
+                weights[region].add('btagSF', btagSF)
+                weights[region].add('btagSFbc', ones, btagSFbcUp/btagSF, btagSFbcDown/btagSF)
+                weights[region].add('btagSFlight', ones, btagSFlightUp/btagSF, btagSFlightDown/btagSF)
+                # Split for several data-taking periods (see above):
+                #weights[region].add('btagSFbc_correlated', ones, btagSFbc_correlatedUp/btagSF, btagSFbc_correlatedDown/btagSF)
+                #weights[region].add('btagSFbc_uncorrelated', ones, btagSFbc_uncorrelatedUp/btagSF, btagSFbc_uncorrelatedDown/btagSF)
+                #weights[region].add('btagSFlight_correlated', ones, btagSFlight_correlatedUp/btagSF, btagSFlight_correlatedDown/btagSF)
+                #weights[region].add('btagSFlight_uncorrelated', ones, btagSFlight_uncorrelatedUp/btagSF, btagSFlight_uncorrelatedDown/btagSF)
 
             
 
@@ -1051,13 +1064,10 @@ class AnalysisProcessor(processor.ProcessorABC):
                             [selection.all(*regions[0][region]), selection.all(*regions[1][region])],
                             default=False)
             sname = 'nominal' if systematic is None else systematic
-            if systematic in weights.variations:
-                weight = weights.weight(modifier=systematic)[cut]
+            if systematic in weights[region].variations:
+                weight = weights[region].weight(modifier=systematic)[cut]
             else:
-                weight = weights.weight()[cut]
-            if not isData:
-                # Region-dependent weights; events without the lepton of the region do not pass its selection
-                weight = weight*ak.to_numpy(ak.fill_none(trig[region]*ids[region]*reco[region]*isolation[region], 1.))[cut]
+                weight = weights[region].weight()[cut]
             output['template'].fill(
                   region=region,
                   systematic=sname,
@@ -1141,7 +1151,8 @@ class AnalysisProcessor(processor.ProcessorABC):
                         )
 
         if shift_name is None:
-            systematics = [None] + list(weights.variations)
+            # The weights of all the regions have the same variations
+            systematics = [None] + list(weights['sr'].variations)
         else:
             systematics = [shift_name]
 

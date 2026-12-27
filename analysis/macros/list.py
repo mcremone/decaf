@@ -7,15 +7,12 @@
 # One entry per dataset:
 #   simulation: the dataset name of data/process.py, e.g. TTto4Q_TuneCP5_13p6TeV_powheg-pythia8
 #   data:       primary dataset and era, e.g. JetMET0_Run2024C
-# Files are read through the XCache of the analysis facility (root://xcache/) unless another prefix
-# is given, e.g. for the files at T2_CH_CERN:
-#   python macros/list.py -y 2024 -m 2024 -x root://eoscms.cern.ch:1094/
-# Datasets and files come from the CMS dataset catalogue (DBS), queried directly with the grid proxy:
-# the DAS client (dasgoclient) does not work at coffea-casa.
+# Datasets, sites and files come from DAS (dasgoclient), which needs the grid proxy.
+# The files are read from the site given with -t (default T2_CH_CERN). A dataset that is not at that
+# site is requested there with a Rucio rule, as soon as this script is run.
 ###
 import os
 import sys
-import urllib.parse
 import uproot
 from data.process import *
 from optparse import OptionParser
@@ -29,10 +26,7 @@ parser.add_option('-m', '--metadata', help='name of the output: metadata/<name>.
 parser.add_option('-c', '--custom', action='store_true', dest='custom', help='custom samples, listed from the folders in this script instead of the dataset catalogue')
 parser.add_option('-k', '--skip', help='with --custom: text file with files to leave out, one per line', dest='skip')
 parser.add_option('-r', '--remove', action='store_true', dest='remove', help='with --custom: open every file and leave out the ones that cannot be opened; they are listed in data/removed_files.txt')
-# Optional: site where a copy of the datasets is requested with a Rucio rule, if they are not there
-# already (e.g. -t T2_US_Nebraska). Nothing is transferred unless this option is given.
-parser.add_option('-t', '--transfer', help='site where a copy of the datasets is requested (Rucio rule)', dest='transfer')
-parser.add_option('-x', '--xrootd', help='prefix of the paths of the files from the dataset catalogue (default: root://xcache/, the XCache of coffea-casa; root://eoscms.cern.ch:1094/ for the files at T2_CH_CERN)', dest='xrootd', default='root://xcache/')
+parser.add_option('-t', '--transfer', help='site the files are read from; datasets that are not there are requested with a Rucio rule (default T2_CH_CERN)', dest='transfer', default='T2_CH_CERN')
 (options, args) = parser.parse_args()
 if not options.year or not options.metadata:
      parser.error('year (-y) and metadata (-m) are required, e.g. -y 2024 -m 2024')
@@ -48,56 +42,18 @@ campaigns['2024'] = {
     'Data': ['Run2024*MINIv6NANOv15'],
 }
 
-# Files from DAS are read through this prefix (option -x)
-xcache = options.xrootd
-
-# Dataset catalogue (DBS), queried with the grid proxy
-dbsurl = 'https://cmsweb.cern.ch/dbs/prod/global/DBSReader'
-proxy = os.environ.get('X509_USER_PROXY', '/tmp/x509up_u'+str(os.getuid()))
-# Certification authorities from CVMFS: the ones of the coffea-casa image do not include the current
-# CERN ones. Not taken from X509_CERT_DIR, which has to keep its value for XCache to work.
-capath = '/cvmfs/grid.cern.ch/etc/grid-security/certificates'
-
-def dbs(api, **parameters):
-  # Returns the list of records of a DBS query, e.g. dbs('files', dataset=..., detail=1)
-  url = dbsurl+'/'+api+'?'+urllib.parse.urlencode(parameters, safe='/*')
-  result = os.popen("curl -s --cert "+proxy+" --key "+proxy+" --capath "+capath+" '"+url+"'").read()
-  try:
-    records = json.loads(result)
-  except ValueError:
-    sys.exit('DBS query failed (is the grid proxy valid?): '+url+'\n'+result[:500])
-  if not isinstance(records, list) or any('error' in record for record in records):
-    sys.exit('DBS query failed: '+url+'\n'+result[:500])
-  return records
-
-# Rucio, used only with --transfer. The client comes from coffea and uses the grid proxy.
-rucio = None
-def transfer(pd, site):
-  # Requests a copy of the dataset at the site, unless a rule for that site exists already
-  global rucio
-  if rucio is None:
-    from coffea.dataset_tools import rucio_utils
-    rucio = rucio_utils.get_rucio_client()
-  rules = [rule for rule in rucio.list_did_rules('cms', pd) if rule['rse_expression'] == site]
-  if rules:
-    print("Rule(s) for",site,"already there, state:",[rule['state'] for rule in rules])
-    return
-  print("No rule for",site)
-  print("Initiating transfer")
-  rucio.add_replication_rule(
-    dids=[{'scope': 'cms', 'name': pd}],
-    copies=1,
-    rse_expression=site,
-    lifetime=15780000,
-    comment='example',
-    grouping='ALL',
-    ask_approval=True,
-    activity='User AutoApprove',
-  )
+# Prefix of the file paths for each site the files can be read from (option -t)
+globalredirect = {}
+globalredirect['T2_KR_KISTI'] = "root://cms-t2-se01.sdfarm.kr:1096/"
+globalredirect['T2_CH_CERN'] = "root://eoscms.cern.ch:1094/"
+globalredirect['T1_US_FNAL_Disk'] = "root://cmsxrootd.fnal.gov/"
+globalredirect['T2_US_Nebraska'] = "root://xcache/" # through the XCache of coffea-casa
+#globalredirect = "root://cmsxrootd-site.fnal.gov/"
 
 # Custom samples (--custom): storage element and folders where they are looked for, as <folder>/<dataset>.
 # To be filled when the signal samples are produced.
 eos = "root://dcache-cms-xrootd.desy.de:1094/"
+
 custom = {}
 custom['2024'] = []
 
@@ -186,20 +142,34 @@ for dataset in xsections.keys():
           entries[dataset] = {'files': [redirect+url for url in urllist if '/' in url], 'nevents': -1}
 
      else:
-          redirect = xcache
+          redirect = globalredirect[options.transfer]
           for campaign in campaigns[options.year]['Data' if isData else 'MC']:
               # Data: the primary dataset is split in several ones (JetMET0, JetMET1, ...)
-              pattern="/"+dataset+("*" if isData else "")+"/"+campaign+"*/NANOAOD*"
-              pds=[record['dataset'] for record in dbs('datasets', dataset=pattern)]
-              if not pds: 
-                   print('Empty query for',pattern)
+              query="dasgoclient --query=\"dataset dataset=/"+dataset+("*" if isData else "")+"/"+campaign+"*/NANOAOD*\""
+              pds=os.popen(query).read()
+              if 'ERROR' in pds:
+                   print('Error in query for',dataset,campaign)
                    continue
-              print('Correct query:',pattern)
-              print('Primary datasets are:',pds)
-              for pd in pds:
+              if not pds: 
+                   print('Empty query for',dataset,campaign)
+                   continue
+              print('Correct query:',query)
+              print('Primary datasets are:',pds.split("\n"))
+              for pd in pds.split("\n"):
+                   if '/' not in pd: continue
                    print("Considering dataset",pd)
-                   if options.transfer:
-                     transfer(pd, options.transfer)
+                   query="dasgoclient --query=\"site dataset="+pd+"\""
+                   sites=os.popen(query).read()
+                   print("Check if",options.transfer,"is in", sites.split("\n"))
+                   if options.transfer not in sites.split("\n"):
+                     print(options.transfer,"not in", sites.split("\n"))
+                     print("Initiating transfer")
+                     os.system('rucio add-rule cms:'+pd+' 1 '+options.transfer+' '+\
+                     '--lifetime 15780000 '+\
+                     '--comment \'example\' '+\
+                     '--grouping \'ALL\' '+\
+                     '--ask-approval '+\
+                     '--activity \'User AutoApprove\'')
                    # Simulation: /<dataset>/<campaign>-<conditions>-<version>/NANOAODSIM -> <dataset>
                    # Data:       /JetMET0/Run2024C-<processing>-<version>/NANOAOD        -> JetMET0_Run2024C
                    key = dataset
@@ -209,11 +179,13 @@ for dataset in xsections.keys():
                         print('WARNING:',pd,'is added to',key,'which already has files from another dataset. Check that they are not the same events.')
                    else:
                         entries[key] = {'files': [], 'nevents': 0}
-                   # Files and number of events of each file
-                   for _file in dbs('files', dataset=pd, detail=1):
-                        if not _file['is_file_valid']: continue
-                        entries[key]['files'].append(redirect+_file['logical_file_name'])
-                        entries[key]['nevents'] += int(_file['event_count'])
+                   query="dasgoclient --query=\"file dataset="+pd+"\""
+                   urllist = os.popen(query).read().split("\n")
+                   entries[key]['files'] += [redirect+url for url in urllist if '/' in url]
+                   # Number of events of the dataset
+                   query="dasgoclient --query=\"summary dataset="+pd+"\""
+                   summary=json.loads(os.popen(query).read())
+                   entries[key]['nevents'] += int(summary[0]['nevents'])
      for key, entry in entries.items():
           print(key,'files:',len(entry['files']),'events:',entry['nevents'])
           if entry['files']:

@@ -1029,12 +1029,10 @@ class AnalysisProcessor(processor.ProcessorABC):
                 return ar
                 
         def fill(region, systematic):
-            # regions[fj_ntoptaggable]: each event is tested against the definition of the region for its own
-            # number of top-taggable AK8 jets. Events with two or more do not pass.
-            n = normalize(fj_ntoptaggable, None)
-            cut = np.select([n == 0, n == 1],
-                            [selection.all(*regions[0][region]), selection.all(*regions[1][region])],
-                            default=False)
+            # Each event is tested against the definition of the region for its own category: resolved
+            # (regions[0]) with no top-taggable AK8 jet, boosted (regions[1]) otherwise. Events with two or
+            # more top-taggable AK8 jets that pass go to the overflow bin of the ntoptaggable axis.
+            cut = ak.to_numpy(ak.where(fj_ntoptaggable==0, selection.all(*regions[0][region]), selection.all(*regions[1][region])))
             sname = 'nominal' if systematic is None else systematic
             if systematic in weights.variations:
                 weight = weights.weight(modifier=systematic)[cut]

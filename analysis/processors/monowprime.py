@@ -1099,26 +1099,29 @@ class AnalysisProcessor(processor.ProcessorABC):
         def fill_btag(region):
             # Jets whose b-tag decision the analysis uses, in events passing the selection of the region
             # without the requirements that depend on b-tag decisions. Unweighted, for every working point.
-            n = normalize(fj_ntoptaggable, None)
-
             # Resolved: all clean jets. The W and top candidates and the ttbar veto are built from the b-tag decisions.
-            cut_resolved = selection.all(*[c for c in regions[0][region] if c not in ('twobjets', 'wmass', 'topmass', 'ttveto_'+region)]) & (n == 0)
-            # Boosted: jets away from the top-taggable AK8 jet
-            cut_boosted  = selection.all(*[c for c in regions[1][region] if c not in ('extrab', 'ttveto_'+region)]) & (n == 1)
+            # Boosted: jets away from the top-taggable AK8 jet.
+            cut = ak.where(
+                fj_ntoptaggable==0,
+                selection.all(*[c for c in regions[0][region] if c not in ('twobjets', 'wmass', 'topmass', 'ttveto_'+region)]),
+                selection.all(*[c for c in regions[1][region] if c not in ('extrab', 'ttveto_'+region)])
+            )
+            jets = ak.where(fj_ntoptaggable==0, j_clean, j_iso)
+            jets['ntoptaggable'] = fj_ntoptaggable
+            jets = jets[cut]
 
-            for ntoptaggable, jets in [(0, j_clean[cut_resolved]), (1, j_iso[cut_boosted])]:
-                for wp, threshold in btagWPs.items():
-                    passbtag = (jets.btagUParTAK4B > threshold)
-                    for label, mask in [('pass', passbtag), ('fail', ~passbtag)]:
-                        output['btageff'].fill(
-                            region=region,
-                            wp=wp,
-                            btag=label,
-                            flavor=ak.flatten(jets[mask].hadronFlavour),
-                            pt=ak.flatten(jets[mask].pt),
-                            abseta=ak.flatten(abs(jets[mask].eta)),
-                            ntoptaggable=ntoptaggable,
-                        )
+            for wp, threshold in btagWPs.items():
+                passbtag = (jets.btagUParTAK4B > threshold)
+                for label, mask in [('pass', passbtag), ('fail', ~passbtag)]:
+                    output['btageff'].fill(
+                        region=region,
+                        wp=wp,
+                        btag=label,
+                        flavor=ak.flatten(jets[mask].hadronFlavour),
+                        pt=ak.flatten(jets[mask].pt),
+                        abseta=ak.flatten(abs(jets[mask].eta)),
+                        ntoptaggable=ak.flatten(jets[mask].ntoptaggable),
+                    )
 
         isFilled = False
         for region in regions[0]:

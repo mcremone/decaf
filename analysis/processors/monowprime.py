@@ -365,6 +365,12 @@ class AnalysisProcessor(processor.ProcessorABC):
                     output['sumw'].fill(systematic='pdfDown', weight=ak.sum(events.genWeight*(1 - pdfas_unc)))
                     shifts.append(({"genWeight": (events.genWeight*(1 - pdfas_unc))[selected]}, "pdfDown"))
 
+        # Only the selected events are used from here on. With the column cache (run.py --cache),
+        # the columns read after this point are saved on disk with those events only.
+        column_cache = events.attrs['@events_factory'].buffer_cache
+        if column_cache is not None:
+            column_cache.select(selected)
+
         events = events[selected]
 
         # Chunks in which no event is selected: the sum of generator weights is still returned

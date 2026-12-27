@@ -67,7 +67,7 @@ class AnalysisProcessor(processor.ProcessorABC):
         #                  phase space of the analysis and per group of processes; here per dataset).
         # mode 'cache':    nothing is processed. The preselection is applied and the columns listed in
         #                  the columns argument are read, so that they are saved in the column cache
-        #                  (cache/monowprime<name>) for the runs that follow. The list is what the cache holds
+        #                  (<cache folder>/monowprime<name>) for the runs that follow. The list is what the cache holds
         #                  after the processor has been run on a few files (ColumnCache.columns, see
         #                  the end of this file).
         if mode not in ('analysis', 'btag', 'cache'):
@@ -300,7 +300,7 @@ class AnalysisProcessor(processor.ProcessorABC):
 
         selected = lumimask & met_filters & (met_triggers | singleelectron_triggers)
 
-        # The column cache of this chunk (run.py, cache/monowprime<name>)
+        # The column cache of this chunk, or None when run.py is told not to use it (--cache no)
         column_cache = events.attrs['@events_factory'].buffer_cache
 
         ###
@@ -311,6 +311,7 @@ class AnalysisProcessor(processor.ProcessorABC):
         ###
 
         if self._mode == 'cache':
+            assert column_cache is not None, 'This processor only fills the column cache: run.py --cache no makes no sense with it'
             reader = events.attrs['@events_factory']._mapping
             chunk = events.attrs['@events_factory']._partition_key
 
@@ -409,7 +410,8 @@ class AnalysisProcessor(processor.ProcessorABC):
 
         # Only the selected events are used from here on: the column cache saves the columns read
         # after this point with those events only.
-        column_cache.select(selected)
+        if column_cache is not None:
+            column_cache.select(selected)
 
         events = events[selected]
 
@@ -1331,7 +1333,8 @@ if __name__ == '__main__':
     parser.add_option('-y', '--year', help='year', dest='year')
     parser.add_option('-m', '--metadata', help='metadata', dest='metadata')
     parser.add_option('-n', '--name', help='name', dest='name')
-    parser.add_option('-o', '--mode', help="'analysis' (default), 'btag' (b-tagging efficiency maps) or 'cache' (only fill the column cache, cache/monowprime<name>, with the columns it already holds after a run on a few files)", dest='mode', default='analysis')
+    parser.add_option('-o', '--mode', help="'analysis' (default), 'btag' (b-tagging efficiency maps) or 'cache' (only fill the column cache, <cache folder>/monowprime<name>, with the columns it already holds after a run on a few files)", dest='mode', default='analysis')
+    parser.add_option('-c', '--cachefolder', help="with --mode cache: folder of the column caches (default: cache, i.e. analysis/cache), as given to run.py", dest='cachefolder', default='cache')
     (options, args) = parser.parse_args()
 
 
@@ -1345,15 +1348,16 @@ if __name__ == '__main__':
     name        = 'monowprime'+options.name
     if options.mode == 'btag': name = 'btag_'+name
 
-    # Filling the column cache only: the list of columns is taken from the cache itself, cache/<name>,
+    # Filling the column cache only: the list of columns is taken from the cache itself,
+    # <cache folder>/<name>,
     # which already holds what the processor reads once it has been run on a few files in the
     # other modes. The corrections are not needed.
     columns = None
     if options.mode == 'cache':
         from libs.columncache import ColumnCache
-        columns = ColumnCache('cache/'+name).columns()
+        columns = ColumnCache(options.cachefolder+'/'+name).columns()
         if not columns['all events'] and not columns['selected events']:
-            sys.exit('No columns found in cache/'+name+': run the processor in btag or analysis mode on one file first')
+            sys.exit('No columns found in '+options.cachefolder+'/'+name+': run the processor in btag or analysis mode on one file first')
         print(len(columns['all events']), 'columns to read for all events,', len(columns['selected events']), 'for the selected events')
         corrections = {}
         name = 'cache_'+name

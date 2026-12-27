@@ -53,7 +53,7 @@ class AnalysisProcessor(processor.ProcessorABC):
                 ]
     }
 
-    def __init__(self, year, xsec, corrections, ids, common, mode='analysis', name=''):
+    def __init__(self, year, xsec, corrections, ids, common, btag, name=''):
 
         # name: the name given to the processors (option -n). In 'analysis' mode, the output of the
         # 'btag' mode is read from hists/btageff_monowprime<name>/.
@@ -64,9 +64,7 @@ class AnalysisProcessor(processor.ProcessorABC):
         #                  b-tag requirements. To be run once, before the analysis mode, which reads the
         #                  maps back through BTagCorrector (BTV: efficiencies must be derived in the
         #                  phase space of the analysis and per group of processes; here per dataset).
-        if mode not in ('analysis', 'btag'):
-            raise ValueError(f"Unknown mode '{mode}': use 'analysis' or 'btag'")
-        self._mode = mode
+        self._btag = btag
         self._year = year
         self._lumi = 1000.*float(AnalysisProcessor.lumis[year])
         self._xsec = xsec
@@ -131,9 +129,9 @@ class AnalysisProcessor(processor.ProcessorABC):
         # maps of the two categories, made in postprocess. Read here, once, when the processor is created,
         # so that they are pickled with the processor and no file is read while the events are processed.
         # Not needed in 'btag' mode, which is the one producing these files.
-        if self._mode == 'analysis':
+        if not self._btag:
             self._btagmaps = {}
-            for filename in glob.glob('hists/btageff_monowprime'+name+'/*.futures'):
+            for filename in glob.glob('hists/btag_'+name+'/*.futures'):
                 dataset = os.path.basename(filename).replace('.futures', '')
                 self._btagmaps[dataset] = load(filename)['maps']
 
@@ -401,7 +399,7 @@ class AnalysisProcessor(processor.ProcessorABC):
 
         nominal = {"Jet": jets, "SubJet": subjets, "FatJet": fatjets, "PuppiMET": met, "Muon": muons}
         shifts = [(nominal, None)]
-        if self._systematics and not isData and self._mode == 'analysis':
+        if self._systematics and not isData and not self._btag:
             for variation in [f'JES_{source}' for source in self._jes_sources] + ['JER']:
                 for direction, label in [('up', 'Up'), ('down', 'Down')]:
                     shifts.append((
@@ -495,7 +493,7 @@ class AnalysisProcessor(processor.ProcessorABC):
 
         isData = not hasattr(events, "genWeight")
         selection = PackedSelection(dtype="uint64")
-        if self._mode == 'btag':
+        if self._btag:
             output = self.make_btag_output()
         else:
             output = self.make_output()
@@ -820,7 +818,7 @@ class AnalysisProcessor(processor.ProcessorABC):
         # added in one place, in the loop over the regions below.
 
         # No event weight is computed in 'btag' mode: the efficiency maps are filled unweighted (BTV)
-        if not isData and self._mode == 'analysis':
+        if not isData and not self._btag:
             
             gen = events.GenPart
 
@@ -1147,7 +1145,7 @@ class AnalysisProcessor(processor.ProcessorABC):
             if region in mT:
                 selection.add('mT_'+region, (mT[region]<150))
 
-            if self._mode == 'btag':
+            if self._btag:
                 # Signal regions only: the control region requirements do not change the jet kinematics
                 if region.startswith('sr'):
                     fill_btag(region)
@@ -1198,7 +1196,7 @@ class AnalysisProcessor(processor.ProcessorABC):
                     continue
                 fill(region, systematic)
 
-        if self._mode == 'btag':
+        if self._btag:
             # Jet counts: no normalisation to cross section and luminosity
             return output
 
@@ -1225,7 +1223,7 @@ class AnalysisProcessor(processor.ProcessorABC):
         # hadron flavour (0, 4, 5), |eta| and pT. Empty bins get efficiency 0. The signal regions are added together.
         ###
 
-        if self._mode == 'btag':
+        if self._btag:
             wp_names = {'loose': 'L', 'medium': 'M', 'tight': 'T', 'xtight': 'XT', 'xxtight': 'XXT'}
             accumulator['maps'] = {}
             for category, ntoptaggable in [('resolved', 0), ('boosted', 1)]:
@@ -1268,7 +1266,7 @@ if __name__ == '__main__':
     parser.add_option('-y', '--year', help='year', dest='year')
     parser.add_option('-m', '--metadata', help='metadata', dest='metadata')
     parser.add_option('-n', '--name', help='name', dest='name')
-    parser.add_option('-o', '--mode', help="'analysis' (default) or 'btag' (b-tagging efficiency maps)", dest='mode', default='analysis')
+    parser.add_option('-b', '--btag', help="for b-tagging efficiency maps", action="store_true", default=False)
     (options, args) = parser.parse_args()
 
 
@@ -1279,15 +1277,15 @@ if __name__ == '__main__':
     corrections = load('data/corrections.coffea')
     ids         = load('data/ids.coffea')
     common      = load('data/common.coffea')
-
+    name        = 'monowprime'+options.name
+    if options.btag: name = 'btag_'+name
+    
     processor_instance=AnalysisProcessor(year=options.year,
                                          xsec=xsec,
                                          corrections=corrections,
                                          ids=ids,
                                          common=common,
-                                         mode=options.mode,
+                                         btag=options.btag,
                                          name=options.name)
 
-    name = 'monowprime'+options.name
-    if options.mode == 'btag': name = 'btageff_'+name
     save(processor_instance, 'data/'+name+'.processor')

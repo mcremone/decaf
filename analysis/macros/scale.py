@@ -40,14 +40,12 @@ def scale(folder):
             if 'systematic' not in hists[key][dataset].axes.name:
                 hists[key][dataset] *= 1/sumw['nominal']
             else:
-                # One factor per bin of the systematic axis, shaped to multiply along that axis only
-                systematics = list(hists[key][dataset].axes['systematic'])
-                shape = [1]*hists[key][dataset].ndim
-                shape[hists[key][dataset].axes.name.index('systematic')] = len(systematics)
-                factor = np.array([1/sumw[systematic] for systematic in systematics]).reshape(shape)
+                # 'systematic' is the second axis of the histogram (after 'region')
                 view = hists[key][dataset].view(flow=True)
-                view['value'] = view['value']*factor
-                view['variance'] = view['variance']*factor**2
+                for i, systematic in enumerate(hists[key][dataset].axes['systematic']):
+                    # Slice i of the systematic axis, divided by its own sum of generator weights
+                    view['value'][:, i]    /= sumw[systematic]
+                    view['variance'][:, i] /= sumw[systematic]**2
     print('Histograms scaled')
 
 

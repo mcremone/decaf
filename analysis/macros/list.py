@@ -7,8 +7,8 @@
 # One entry per dataset:
 #   simulation: the dataset name of data/process.py, e.g. TTto4Q_TuneCP5_13p6TeV_powheg-pythia8
 #   data:       primary dataset and era, e.g. JetMET0_Run2024C
-# The files are read from the site given with -t (default T2_CH_CERN). A dataset without a Rucio rule
-# for that site is requested there, as soon as this script is run.
+# The files are read from the site given with -t (default T2_CH_CERN). A dataset that is not entirely
+# at that site is requested there with a Rucio rule, as soon as this script is run.
 # Datasets and files come from the CMS dataset catalogue (DBS), queried directly with the grid proxy:
 # the DAS client (dasgoclient) does not work at coffea-casa.
 ###
@@ -28,7 +28,7 @@ parser.add_option('-m', '--metadata', help='name of the output: metadata/<name>.
 parser.add_option('-c', '--custom', action='store_true', dest='custom', help='custom samples, listed from the folders in this script instead of the dataset catalogue')
 parser.add_option('-k', '--skip', help='with --custom: text file with files to leave out, one per line', dest='skip')
 parser.add_option('-r', '--remove', action='store_true', dest='remove', help='with --custom: open every file and leave out the ones that cannot be opened; they are listed in data/removed_files.txt')
-parser.add_option('-t', '--transfer', help='site the files are read from: T2_CH_CERN (default) or T2_US_Nebraska (coffea-casa). Datasets without a Rucio rule for that site are requested there', dest='transfer', default='T2_CH_CERN')
+parser.add_option('-t', '--transfer', help='site the files are read from: T2_CH_CERN (default) or T2_US_Nebraska (coffea-casa). Datasets that are not entirely at that site are requested there with a Rucio rule', dest='transfer', default='T2_CH_CERN')
 (options, args) = parser.parse_args()
 if not options.year or not options.metadata:
      parser.error('year (-y) and metadata (-m) are required, e.g. -y 2024 -m 2024')
@@ -71,16 +71,29 @@ def dbs(api, **parameters):
 # Rucio, for the transfers. The client comes from coffea and uses the grid proxy.
 rucio = None
 def transfer(pd, site):
-  # Requests a copy of the dataset at the site, unless a rule for that site exists already
+  # Requests a copy of the dataset at the site, unless all its files are there already
   global rucio
   if rucio is None:
     from coffea.dataset_tools import rucio_utils
     rucio = rucio_utils.get_rucio_client()
+  # A dataset is made of blocks of files: it is at the site if every block has a complete replica there
+  blocks = [block['name'] for block in rucio.list_content('cms', pd)]
+  missing = []
+  for block in blocks:
+    complete = False
+    for replica in rucio.list_dataset_replicas('cms', block):
+      if replica['rse'] == site and replica['available_length'] == replica['length']:
+        complete = True
+    if not complete:
+      missing.append(block)
+  print("Check if",pd,"is at",site+":",len(blocks)-len(missing),"of",len(blocks),"blocks are there")
+  if not missing:
+    return
+  # Already requested, and not yet complete
   rules = [rule for rule in rucio.list_did_rules('cms', pd) if rule['rse_expression'] == site]
   if rules:
     print("Rule(s) for",site,"already there, state:",[rule['state'] for rule in rules])
     return
-  print("No rule for",site)
   print("Initiating transfer")
   rucio.add_replication_rule(
     dids=[{'scope': 'cms', 'name': pd}],

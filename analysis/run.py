@@ -38,7 +38,7 @@ def run(processor_instance, samplefiles):
             cluster = gateway.connect(clusters[0].name)
         else:
             cluster = gateway.new_cluster(pixi_project=os.path.dirname(os.getcwd()),
-                                          worker_cores=1,
+                                          worker_cores=options.cores,
                                           worker_memory=options.memory,
                                           env=dict(os.environ))
             cluster.scale(options.workers)
@@ -87,7 +87,8 @@ if __name__ == '__main__':
     parser.add_option('-m', '--metadata', help='metadata', dest='metadata')
     parser.add_option('-d', '--dataset', help='dataset', dest='dataset')
     parser.add_option('-e', '--executor', help="'futures' (default, local processes), 'dask' (the cluster of coffea-casa) or 'gateway' (Dask Gateway, Purdue AF)", dest='executor', default='futures')
-    parser.add_option('-g', '--memory', help="With 'gateway', when the cluster is created here: memory of each worker in GiB (default 4)", dest='memory', type=float, default=4)
+    parser.add_option('-n', '--cores', help="With 'gateway', when the cluster is created here: cores of each worker (default 8; Purdue AF allows up to 64)", dest='cores', type=int, default=8)
+    parser.add_option('-g', '--memory', help="With 'gateway', when the cluster is created here: memory of each worker in GiB (default 32, i.e. 4 per core; Purdue AF allows up to 64)", dest='memory', type=float, default=32)
     parser.add_option('-s', '--scheduler', help='Address of the Dask scheduler', dest='scheduler', default='tls://localhost:8786')
     parser.add_option('-w', '--workers', help="Number of local processes ('futures'), or of workers of the cluster created here ('gateway')", dest='workers', type=int, default=8)
     parser.add_option('-c', '--chunksize', help='Number of events processed at a time (default 100000)', dest='chunksize', type=int, default=100000)

@@ -5,26 +5,49 @@ import os
 from collections import defaultdict, OrderedDict
 from coffea import processor 
 import hist
+import numpy as np
 from coffea.util import load, save
 
-def scale(filename):
-
-    hists = load(filename)
+def scale(folder):
 
     ###
-    # Rescaling MC histograms using the xsec weight
+    # Reading the output of run.py: one file per dataset, hists/<processor>/<dataset>.coffea,
+    # each holding the histograms of the dataset. Arranged here as hists[variable][dataset].
     ###
 
-    scale={}
-    for dataset in hists['sumw'].keys():
-        scale[dataset]=hists['sumw'][dataset]
-    print('Sumw extracted')
+    hists = {}
+    for filename in sorted(os.listdir(folder)):
+        if not filename.endswith('.coffea'): continue
+        dataset = filename.replace('.coffea', '')
+        print('Opening:', folder+'/'+filename)
+        hin = load(folder+'/'+filename)
+        for key in hin.keys():
+            if key not in hists: hists[key] = {}
+            hists[key][dataset] = hin[key]
+
+    ###
+    # Rescaling MC histograms by the sum of generator weights (the processor has already applied
+    # cross section and luminosity). 'sumw' has one value per systematic: the histograms without a
+    # systematic axis are divided by the nominal one, each systematic of 'template' by its own, so
+    # that a theory variation, which changes the generator weights, is normalised to its own sum.
+    ###
 
     for key in hists.keys():
-        if key in ('sumw', 'sumw_theory'): continue
+        if key == 'sumw': continue
         for dataset in hists[key].keys():
-            if 'JetMET' in dataset or 'SingleMuon' in dataset or 'SingleElectron' in dataset or 'SinglePhoton' in dataset or 'EGamma' in dataset or 'BTagMu' in dataset: continue
-            hists[key][dataset] *= 1/scale[dataset]
+            if 'JetMET' in dataset or 'EGamma' in dataset: continue
+            sumw = hists['sumw'][dataset]
+            if 'systematic' not in hists[key][dataset].axes.name:
+                hists[key][dataset] *= 1/sumw['nominal']
+            else:
+                # One factor per bin of the systematic axis, shaped to multiply along that axis only
+                systematics = list(hists[key][dataset].axes['systematic'])
+                shape = [1]*hists[key][dataset].ndim
+                shape[hists[key][dataset].axes.name.index('systematic')] = len(systematics)
+                factor = np.array([1/sumw[systematic] for systematic in systematics]).reshape(shape)
+                view = hists[key][dataset].view(flow=True)
+                view['value'] = view['value']*factor
+                view['variance'] = view['variance']*factor**2
     print('Histograms scaled')
 
 
@@ -35,44 +58,18 @@ def scale(filename):
     sig_map = {}
     bkg_map = {}
     data_map = {}
-    bkg_map['QCD-$\mu$ (bb)'] = ['bb--QCD']
-    bkg_map['QCD-$\mu$ (b)'] = ['b--QCD']
-    bkg_map['QCD-$\mu$ (cc)'] = ['cc--QCD']
-    bkg_map['QCD-$\mu$ (c)'] = ['c--QCD']
-    bkg_map['QCD-$\mu$ (l)'] = ['l--QCD']
-    bkg_map["Hbb"] = ["HTo"]
-    bkg_map["DY+HF"] = ["HF--DYJets"]
-    bkg_map["DY+LF"] = ["LF--DYJets"]
-    bkg_map["DY+jetsLO"] = ["lo--DYJets"]
-    bkg_map["DY+jetsNNLO"] = ["nnlo--DYJets"]
-    #bkg_map["VV"] = (["WW*","WZ*","ZZ*"],)
+    bkg_map["Z+jets"] = ["Zto2Nu"]
+    bkg_map["DY+jets"] = ["DYto2L"]
+    bkg_map["W+jets"] = ["WtoLNu"]
+    bkg_map["TT"] = ["TTto"]
+    bkg_map["ST"] = ["TBbarQ", "TbarBQ", "TWminus", "TbarWplus"]
     bkg_map["WW"] = ["WW"]
     bkg_map["WZ"] = ["WZ"]
     bkg_map["ZZ"] = ["ZZ"]
-    bkg_map["ST"] = ["ST"]
-    bkg_map["TT"] = ["TT"]
-    bkg_map["W+HF"] = ["HF--WJets"]
-    bkg_map["W+LF"] = ["LF--WJets"]
-    bkg_map["W+jetsLO"] = ["lo--WJets"]
-    bkg_map["W+jetsNNLO"] = ["nnlo--WJets"]
-    bkg_map["Z+HF"] = ["HF--ZJetsToNuNu"]
-    bkg_map["Z+LF"] = ["LF--ZJetsToNuNu"]
-    bkg_map["Z+jetsLO"] = ["lo--ZJets"]
-    bkg_map["Z+jetsNNLO"] = ["nnlo--ZJets"]
-    bkg_map["G+HF"] = ["HF--GJets"]
-    bkg_map["G+LF"] = ["LF--GJets"]
-    bkg_map["G+jetsLO"] = ["lo--GJets"]
-    bkg_map["G+jetsNNLO"] = ["nnlo--GJets"]
     bkg_map["QCD"] = ["QCD"]
     data_map["JetMET"] = ["JetMET"]
-    data_map["SingleElectron"] = ["SingleElectron"]
-    data_map["SinglePhoton"] = ["SinglePhoton"]
     data_map["EGamma"] = ["EGamma"]
-    data_map["BTagMu"] = ["BTagMu"]
-    for signal in hists['sumw'].keys():
-        if 'TPhiTo2Chi' not in signal: continue
-        print(signal)
-        sig_map[signal] = signal  ## signals
+    # Signals: to be added when the mono-W' samples exist, as sig_map[dataset] = [dataset]
     print('Processes defined')
     
     ###
@@ -82,6 +79,7 @@ def scale(filename):
     sig_hists={}
     data_hists={}
     for key in hists.keys():
+        if key == 'sumw': continue
         bkg_hists[key]={}
         sig_hists[key]={}
         data_hists[key]={}
@@ -92,7 +90,7 @@ def scale(filename):
                 try:
                     bkg_hists[key][process]+=hists[key][dataset]
                 except:
-                    bkg_hists[key][process]=hists[key][dataset]
+                    bkg_hists[key][process]=hists[key][dataset].copy()
         for process in data_map.keys():
             for dataset in hists[key].keys():
                 if not any(d in dataset for d in data_map[process]): continue
@@ -100,7 +98,7 @@ def scale(filename):
                 try:
                     data_hists[key][process]+=hists[key][dataset]
                 except:
-                    data_hists[key][process]=hists[key][dataset]
+                    data_hists[key][process]=hists[key][dataset].copy()
         for process in sig_map.keys():
             for dataset in hists[key].keys():
                 if not any(d in dataset for d in sig_map[process]): continue
@@ -108,7 +106,7 @@ def scale(filename):
                 try:
                     sig_hists[key][process]+=hists[key][dataset]
                 except:
-                    sig_hists[key][process]=hists[key][dataset]
+                    sig_hists[key][process]=hists[key][dataset].copy()
         #for signal in sig_hists[key].keys():
         #    print('Scaling '+ signal +' by xsec '+str(xsec[signal]))
         #    sig_hists[key] *= xsec[str(signal)]
@@ -120,15 +118,14 @@ def scale(filename):
 if __name__ == '__main__':
     from optparse import OptionParser
     parser = OptionParser()
-    parser.add_option('-f', '--file', help='file', dest='file')
+    parser.add_option('-f', '--folder', help='folder with the output of run.py, e.g. hists/monowprime2024', dest='folder')
     (options, args) = parser.parse_args()
 
-    bkg_hists, sig_hists, data_hists = scale(options.file)
-    name = options.file
+    bkg_hists, sig_hists, data_hists = scale(options.folder.rstrip('/'))
 
     hists={
         'bkg': bkg_hists,
         'sig': sig_hists,
         'data': data_hists
     }
-    save(hists,name.replace('.merged','.scaled'))
+    save(hists,options.folder.rstrip('/')+'.scaled')

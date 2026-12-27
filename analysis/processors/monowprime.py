@@ -12,6 +12,7 @@ from coffea.lumi_tools import LumiMask
 from coffea.util import load, save
 from optparse import OptionParser
 from coffea.nanoevents.methods import vector
+from coffea.jetmet_tools import CorrectionLibJECStack, CorrectedJetsFactory
 import gzip
 import glob
 import os
@@ -296,9 +297,31 @@ class AnalysisProcessor(processor.ProcessorABC):
             jets['pt_gen']    = ak.values_astype(ak.fill_none(jets.nearest(events.GenJet, threshold=0.2).pt, 0.), np.float32)
             subjets['pt_gen'] = ak.values_astype(ak.fill_none(subjets.nearest(events.SubGenJetAK8, threshold=0.2).pt, 0.), np.float32)
             fatjets['pt_gen'] = ak.values_astype(ak.fill_none(fatjets.nearest(events.GenJetAK8, threshold=0.4).pt, 0.), np.float32)
-            jets    = jet_factory['mc'].build(jets)
-            subjets = jet_factory['mc'].build(subjets)
-            fatjets = fatjet_factory['mc'].build(fatjets)
+            jet_factory_mc    = jet_factory['mc']
+            fatjet_factory_mc = fatjet_factory['mc']
+            if self._btag:
+                # b-tagging efficiency maps: only the nominal collections are used. Same energy scale
+                # and resolution smearing, without the energy scale uncertainty sources, for which
+                # coffea would otherwise compute an up and a down copy of every jet collection.
+                jet_factory_mc = CorrectedJetsFactory(
+                    jet_factory['mc'].name_map,
+                    CorrectionLibJECStack(
+                        jec=jet_factory['mc'].jec_stack.jec,
+                        jer=jet_factory['mc'].jec_stack.jer,
+                        jersf=jet_factory['mc'].jec_stack.jersf
+                    )
+                )
+                fatjet_factory_mc = CorrectedJetsFactory(
+                    fatjet_factory['mc'].name_map,
+                    CorrectionLibJECStack(
+                        jec=fatjet_factory['mc'].jec_stack.jec,
+                        jer=fatjet_factory['mc'].jec_stack.jer,
+                        jersf=fatjet_factory['mc'].jec_stack.jersf
+                    )
+                )
+            jets    = jet_factory_mc.build(jets)
+            subjets = jet_factory_mc.build(subjets)
+            fatjets = fatjet_factory_mc.build(fatjets)
 
         ###
         # Missing transverse momentum: the change of the AK4 jets with respect to NanoAOD (new energy

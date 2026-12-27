@@ -596,11 +596,15 @@ def get_jec_stack(year, jet_type='AK4PFPuppi', isData=False, unc_sources=('Total
     jec = CorrectionLibJEC(evaluator.compound[f'{jec_tag[year]}_{data_type}_L1L2L3Res_{jet_type}'])
     if isData:
         return CorrectionLibJECStack(jec=jec)
+    # No uncertainty sources: coffea then computes no energy scale variations
+    junc = None
+    if len(unc_sources) > 0:
+        junc = CorrectionLibJUNC([
+            (source, evaluator[f'{jec_tag[year]}_MC_{source}_{jet_type}']) for source in unc_sources
+        ])
     return CorrectionLibJECStack(
         jec=jec,
-        junc=CorrectionLibJUNC([
-            (source, evaluator[f'{jec_tag[year]}_MC_{source}_{jet_type}']) for source in unc_sources
-        ]),
+        junc=junc,
         jer=CorrectionLibJER(evaluator[f'{jer_tag[year]}_MC_PtResolution_{jet_type}']),
         jersf=JERScaleFactor(evaluator, jer_tag[year], jet_type),
     )
@@ -627,10 +631,10 @@ jes_sources = {
     for year in jec_tag
 }
 
-def get_jet_factory(year, jet_type, isData):
+def get_jet_factory(year, jet_type, isData, unc_sources):
     # Names of the jet fields read by coffea; the processor adds pt_raw, mass_raw, event_rho,
     # run (data) and pt_gen (simulation) before calling build.
-    stack = get_jec_stack(year, jet_type, isData, jes_sources[year])
+    stack = get_jec_stack(year, jet_type, isData, unc_sources)
     name_map = dict(stack.blank_name_map)
     name_map.update({
         'JetPt': 'pt',
@@ -648,17 +652,23 @@ def get_jet_factory(year, jet_type, isData):
         name_map['ptGenJet'] = 'pt_gen'
     return CorrectedJetsFactory(name_map, stack)
 
+# 'mc': energy scale, resolution smearing and all the uncertainty sources. coffea computes an up and a
+# down copy of the jets for every source as soon as the factory is used.
+# 'mc_nominal': the same energy scale and resolution smearing without the sources, for when only the
+# nominal jets are needed (b-tagging efficiency maps).
 jet_factory = {
     year: {
-        'data': get_jet_factory(year, 'AK4PFPuppi', True),
-        'mc':   get_jet_factory(year, 'AK4PFPuppi', False),
+        'data':       get_jet_factory(year, 'AK4PFPuppi', True, []),
+        'mc':         get_jet_factory(year, 'AK4PFPuppi', False, jes_sources[year]),
+        'mc_nominal': get_jet_factory(year, 'AK4PFPuppi', False, []),
     }
     for year in jec_tag
 }
 fatjet_factory = {
     year: {
-        'data': get_jet_factory(year, 'AK8PFPuppi', True),
-        'mc':   get_jet_factory(year, 'AK8PFPuppi', False),
+        'data':       get_jet_factory(year, 'AK8PFPuppi', True, []),
+        'mc':         get_jet_factory(year, 'AK8PFPuppi', False, jes_sources[year]),
+        'mc_nominal': get_jet_factory(year, 'AK8PFPuppi', False, []),
     }
     for year in jec_tag
 }

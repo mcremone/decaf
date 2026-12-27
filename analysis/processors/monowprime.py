@@ -296,9 +296,12 @@ class AnalysisProcessor(processor.ProcessorABC):
             jets['pt_gen']    = ak.values_astype(ak.fill_none(jets.nearest(events.GenJet, threshold=0.2).pt, 0.), np.float32)
             subjets['pt_gen'] = ak.values_astype(ak.fill_none(subjets.nearest(events.SubGenJetAK8, threshold=0.2).pt, 0.), np.float32)
             fatjets['pt_gen'] = ak.values_astype(ak.fill_none(fatjets.nearest(events.GenJetAK8, threshold=0.4).pt, 0.), np.float32)
-            jets    = jet_factory['mc'].build(jets)
-            subjets = jet_factory['mc'].build(subjets)
-            fatjets = fatjet_factory['mc'].build(fatjets)
+            # b-tagging efficiency maps: only the nominal jets are used, so the factories without the
+            # energy scale uncertainty sources are taken (see corrections.py)
+            mc = 'mc_nominal' if self._btag else 'mc'
+            jets    = jet_factory[mc].build(jets)
+            subjets = jet_factory[mc].build(subjets)
+            fatjets = fatjet_factory[mc].build(fatjets)
 
         ###
         # Missing transverse momentum: the change of the AK4 jets with respect to NanoAOD (new energy
@@ -475,6 +478,16 @@ class AnalysisProcessor(processor.ProcessorABC):
 
         calomet = events.CaloMET
         met = events.PuppiMET
+        # Two-vector in the transverse plane, as for the leptons and jets below: the recoil is the sum of
+        # this vector and the lepton one. (coffea 2026: the magnitude is named 'rho'; '.r' still reads it.)
+        met['T'] = ak.zip(
+            {
+                "rho": met.pt,
+                "phi": met.phi,
+            },
+            with_name="PolarTwoVector",
+            behavior=vector.behavior,
+        )
 
         ###
         #Initialize physics objects
@@ -507,7 +520,7 @@ class AnalysisProcessor(processor.ProcessorABC):
         )
         mu['T'] = ak.zip(
             {
-                "r": mu.pt,
+                "rho": mu.pt,
                 "phi": mu.phi,
             },
             with_name="PolarTwoVector",
@@ -541,7 +554,7 @@ class AnalysisProcessor(processor.ProcessorABC):
         )
         e['T'] = ak.zip(
             {
-                "r": e.pt,
+                "rho": e.pt,
                 "phi": e.phi,
             },
             with_name="PolarTwoVector",
@@ -601,7 +614,7 @@ class AnalysisProcessor(processor.ProcessorABC):
         fj['istoptaggable'] = (fj.pt > 400) & (fj.msd_corr > 90) & (fj.msd_corr < 250)
         fj['T'] = ak.zip(
             {
-                "r": fj.pt,
+                "rho": fj.pt,
                 "phi": fj.phi,
             },
             with_name="PolarTwoVector",
@@ -650,7 +663,7 @@ class AnalysisProcessor(processor.ProcessorABC):
         
         j['T'] = ak.zip(
             {
-                "r": j.pt,
+                "rho": j.pt,
                 "phi": j.phi,
             },
             with_name="PolarTwoVector",
@@ -719,14 +732,14 @@ class AnalysisProcessor(processor.ProcessorABC):
         ###
 
         u = {
-            'sr'    : met,
-            'tecr'  : met+leading_e.T,
-            'tmcr'  : met+leading_mu.T,
+            'sr'    : met.T,
+            'tecr'  : met.T+leading_e.T,
+            'tmcr'  : met.T+leading_mu.T,
         }
 
         mT = {
-            'tecr'  : np.sqrt(2*leading_e.pt*met.pt*(1-np.cos(met.delta_phi(leading_e.T)))),
-            'tmcr'  : np.sqrt(2*leading_mu.pt*met.pt*(1-np.cos(met.delta_phi(leading_mu.T)))) 
+            'tecr'  : np.sqrt(2*leading_e.pt*met.pt*(1-np.cos(met.T.delta_phi(leading_e.T)))),
+            'tmcr'  : np.sqrt(2*leading_mu.pt*met.pt*(1-np.cos(met.T.delta_phi(leading_mu.T)))) 
         }
 
         # m_T^b: transverse mass of the recoil and the leading extra b jet, the b-tagged AK4 jet that does

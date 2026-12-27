@@ -7,7 +7,9 @@
 # One entry per dataset:
 #   simulation: the dataset name of data/process.py, e.g. TTto4Q_TuneCP5_13p6TeV_powheg-pythia8
 #   data:       primary dataset and era, e.g. JetMET0_Run2024C
-# Files are read through the XCache of the analysis facility (root://xcache/).
+# Files are read through the XCache of the analysis facility (root://xcache/) unless another prefix
+# is given, e.g. for the files at T2_CH_CERN:
+#   python macros/list.py -y 2024 -m 2024 -x root://eoscms.cern.ch:1094/
 # Datasets and files come from the CMS dataset catalogue (DBS), queried directly with the grid proxy:
 # the DAS client (dasgoclient) does not work at coffea-casa.
 ###
@@ -30,6 +32,7 @@ parser.add_option('-r', '--remove', action='store_true', dest='remove', help='wi
 # Optional: site where a copy of the datasets is requested with a Rucio rule, if they are not there
 # already (e.g. -t T2_US_Nebraska). Nothing is transferred unless this option is given.
 parser.add_option('-t', '--transfer', help='site where a copy of the datasets is requested (Rucio rule)', dest='transfer')
+parser.add_option('-x', '--xrootd', help='prefix of the paths of the files from the dataset catalogue (default: root://xcache/, the XCache of coffea-casa; root://eoscms.cern.ch:1094/ for the files at T2_CH_CERN)', dest='xrootd', default='root://xcache/')
 (options, args) = parser.parse_args()
 if not options.year or not options.metadata:
      parser.error('year (-y) and metadata (-m) are required, e.g. -y 2024 -m 2024')
@@ -45,8 +48,8 @@ campaigns['2024'] = {
     'Data': ['Run2024*MINIv6NANOv15'],
 }
 
-# Files from DAS are read through the XCache of the analysis facility
-xcache = "root://xcache/"
+# Files from DAS are read through this prefix (option -x)
+xcache = options.xrootd
 
 # Dataset catalogue (DBS), queried with the grid proxy
 dbsurl = 'https://cmsweb.cern.ch/dbs/prod/global/DBSReader'

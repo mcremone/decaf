@@ -70,29 +70,54 @@ class ColumnCache(MutableMapping):
         file_id, tree, entry_range = key.split('/')[:3]
         return os.path.join(self.folder, file_id[:2], file_id, entry_range)
 
+    def saved_columns(self, path):
+        # The columns saved in one tar file: (name, where it is in the file).
+        saved = []
+        size_on_disk = os.path.getsize(path)
+        try:
+            with tarfile.open(path) as tar:
+                for column in tar:
+                    # A file that is still being written, or that was cut short, can end with
+                    # an incomplete column.
+                    if column.offset_data + column.size > size_on_disk:
+                        break
+                    saved.append((column.name, (path, column.offset_data, column.size)))
+        except tarfile.ReadError:
+            pass
+        return saved
+
     def list_chunk(self, key):
         chunk = self.chunk_files(key)
         if chunk in self.listed:
             return
         self.listed.add(chunk)
         for path in glob.glob(glob.escape(chunk) + '.*.tar'):
-            size_on_disk = os.path.getsize(path)
-            try:
-                with tarfile.open(path) as tar:
-                    for column in tar:
-                        # A file that is still being written, or that was cut short, can end with
-                        # an incomplete column.
-                        if column.offset_data + column.size > size_on_disk:
-                            break
-                        where = (path, column.offset_data, column.size)
-                        if column.name.endswith('/selection'):
-                            self.selections[path] = where
-                        elif column.name.endswith('/selected-events-only'):
-                            self.blanked.setdefault(column.name[:-len('/selected-events-only')], []).append(where)
-                        else:
-                            self.whole[column.name] = where
-            except tarfile.ReadError:
-                continue
+            for name, where in self.saved_columns(path):
+                if name.endswith('/selection'):
+                    self.selections[path] = where
+                elif name.endswith('/selected-events-only'):
+                    self.blanked.setdefault(name[:-len('/selected-events-only')], []).append(where)
+                else:
+                    self.whole[name] = where
+
+    def columns(self):
+        # What the cache holds, for all files and chunks together, without the part of the key
+        # that identifies the file and the chunk: e.g. 'data/Jet_pt%2C%21load%2C%21content'.
+        #   'all events':      columns saved with all their events at least once
+        #   'selected events': columns only ever saved with the selected events
+        # Used to fill the cache for other files with the same columns (see the processor).
+        all_events = set()
+        selected_events = set()
+        for path in glob.glob(os.path.join(glob.escape(self.folder), '*', '*', '*.tar')):
+            for name, where in self.saved_columns(path):
+                column = name.split('/', 3)[3]
+                if column == 'selection':
+                    continue
+                elif column.endswith('/selected-events-only'):
+                    selected_events.add(column[:-len('/selected-events-only')])
+                else:
+                    all_events.add(column)
+        return {'all events': sorted(all_events), 'selected events': sorted(selected_events - all_events)}
 
     def read(self, path, position, size):
         if path not in self.readers:

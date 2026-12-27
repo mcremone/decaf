@@ -1016,6 +1016,7 @@ class AnalysisProcessor(processor.ProcessorABC):
                     'njets':                  'fourjets',
                     'nbtagM':                 'twobjets',
                     'mTb':                    'ttveto_'+region,
+                    'mT':                     'mT_'+region,
                     'wmass':                  'wmass',
                     'topmass':                'topmass',
                     'TvsQCD':                 'toptagged',
@@ -1084,8 +1085,12 @@ class AnalysisProcessor(processor.ProcessorABC):
                 category[region].append('ttveto_'+region)
             # Boosted category only: recoil away from the AK8 jets
             regions[1][region].insert(4, 'minDphi_'+region)
+            # Lepton control regions: transverse mass of the lepton and the missing transverse momentum
+            # below 160 GeV, as expected with a single leptonic W boson decay
             if region in mT:
-                selection.add('mT_'+region, (mT[region]<150))
+                selection.add('mT_'+region, (mT[region]<160))
+                for category in regions:
+                    category[region].append('mT_'+region)
 
             if self._btag:
                 # Signal regions only: the control region requirements do not change the jet kinematics

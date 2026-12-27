@@ -15,4 +15,6 @@ docker_stderror
 *.processor
 *.coffea
 datacards
-results.pixi
+results
+.pixi
+analysis/logs

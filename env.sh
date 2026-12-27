@@ -33,3 +33,11 @@ export PYTHONPATH=$(python -m site --user-site)${PYTHONPATH:+:$PYTHONPATH}
 export PYTHONPATH=$PWD/analysis:$PYTHONPATH
 # Keep warnings visible while porting to the current coffea.
 #export PYTHONWARNINGS="ignore"
+# One thread per process in the numerical libraries. The workers have one core each; without this
+# limit the same run at Purdue AF took twice as long (reading 6 million events from the column
+# cache: 269 s, against 119 s with the limit). The workers of the clusters created by run.py
+# ('gateway', 'lxplus') receive the environment variables of this session.
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export NUMEXPR_NUM_THREADS=1

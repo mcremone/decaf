@@ -1177,20 +1177,25 @@ class AnalysisProcessor(processor.ProcessorABC):
                 selection.all(*[c for c in regions[0][region] if c not in ('twobjets', 'wmass', 'topmass', 'ttveto_'+region)]),
                 selection.all(*[c for c in regions[1][region] if c not in ('extrab', 'ttveto_'+region)])
             )
-            jets = ak.where(fj_ntoptaggable==0, j_clean, j_iso)[cut]
+            # Chosen field by field: choosing between the two whole jet collections would read every
+            # field they have, also the ones not used here (e.g. the links to the matched leptons).
+            jets_btag   = ak.where(fj_ntoptaggable==0, j_clean.btagUParTAK4B, j_iso.btagUParTAK4B)[cut]
+            jets_flavor = ak.where(fj_ntoptaggable==0, j_clean.hadronFlavour, j_iso.hadronFlavour)[cut]
+            jets_pt     = ak.where(fj_ntoptaggable==0, j_clean.pt, j_iso.pt)[cut]
+            jets_abseta = ak.where(fj_ntoptaggable==0, abs(j_clean.eta), abs(j_iso.eta))[cut]
             # The number of top-taggable AK8 jets of the event, repeated for each of its jets
-            ntoptaggable = ak.broadcast_arrays(fj_ntoptaggable[cut], jets.pt)[0]
+            ntoptaggable = ak.broadcast_arrays(fj_ntoptaggable[cut], jets_pt)[0]
 
             for wp, threshold in btagWPs.items():
-                passbtag = (jets.btagUParTAK4B > threshold)
+                passbtag = (jets_btag > threshold)
                 for label, mask in [('pass', passbtag), ('fail', ~passbtag)]:
                     output['btageff'].fill(
                         region=region,
                         wp=wp,
                         btag=label,
-                        flavor=ak.flatten(jets[mask].hadronFlavour),
-                        pt=ak.flatten(jets[mask].pt),
-                        abseta=ak.flatten(abs(jets[mask].eta)),
+                        flavor=ak.flatten(jets_flavor[mask]),
+                        pt=ak.flatten(jets_pt[mask]),
+                        abseta=ak.flatten(jets_abseta[mask]),
                         ntoptaggable=ak.flatten(ntoptaggable[mask]),
                     )
 

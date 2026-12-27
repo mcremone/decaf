@@ -475,6 +475,16 @@ class AnalysisProcessor(processor.ProcessorABC):
 
         calomet = events.CaloMET
         met = events.PuppiMET
+        # Two-vector in the transverse plane, as for the leptons and jets below: the recoil is the sum of
+        # this vector and the lepton one. (coffea 2026: the magnitude is named 'rho'; '.r' still reads it.)
+        met['T'] = ak.zip(
+            {
+                "rho": met.pt,
+                "phi": met.phi,
+            },
+            with_name="PolarTwoVector",
+            behavior=vector.behavior,
+        )
 
         ###
         #Initialize physics objects
@@ -507,7 +517,7 @@ class AnalysisProcessor(processor.ProcessorABC):
         )
         mu['T'] = ak.zip(
             {
-                "r": mu.pt,
+                "rho": mu.pt,
                 "phi": mu.phi,
             },
             with_name="PolarTwoVector",
@@ -541,7 +551,7 @@ class AnalysisProcessor(processor.ProcessorABC):
         )
         e['T'] = ak.zip(
             {
-                "r": e.pt,
+                "rho": e.pt,
                 "phi": e.phi,
             },
             with_name="PolarTwoVector",
@@ -601,7 +611,7 @@ class AnalysisProcessor(processor.ProcessorABC):
         fj['istoptaggable'] = (fj.pt > 400) & (fj.msd_corr > 90) & (fj.msd_corr < 250)
         fj['T'] = ak.zip(
             {
-                "r": fj.pt,
+                "rho": fj.pt,
                 "phi": fj.phi,
             },
             with_name="PolarTwoVector",
@@ -650,7 +660,7 @@ class AnalysisProcessor(processor.ProcessorABC):
         
         j['T'] = ak.zip(
             {
-                "r": j.pt,
+                "rho": j.pt,
                 "phi": j.phi,
             },
             with_name="PolarTwoVector",
@@ -719,14 +729,14 @@ class AnalysisProcessor(processor.ProcessorABC):
         ###
 
         u = {
-            'sr'    : met,
-            'tecr'  : met+leading_e.T,
-            'tmcr'  : met+leading_mu.T,
+            'sr'    : met.T,
+            'tecr'  : met.T+leading_e.T,
+            'tmcr'  : met.T+leading_mu.T,
         }
 
         mT = {
-            'tecr'  : np.sqrt(2*leading_e.pt*met.pt*(1-np.cos(met.delta_phi(leading_e.T)))),
-            'tmcr'  : np.sqrt(2*leading_mu.pt*met.pt*(1-np.cos(met.delta_phi(leading_mu.T)))) 
+            'tecr'  : np.sqrt(2*leading_e.pt*met.pt*(1-np.cos(met.T.delta_phi(leading_e.T)))),
+            'tmcr'  : np.sqrt(2*leading_mu.pt*met.pt*(1-np.cos(met.T.delta_phi(leading_mu.T)))) 
         }
 
         # m_T^b: transverse mass of the recoil and the leading extra b jet, the b-tagged AK4 jet that does

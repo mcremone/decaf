@@ -997,6 +997,7 @@ class AnalysisProcessor(processor.ProcessorABC):
                     'mTb':                    mTb[region],
                     'wmass':                  wmass,
                     'topmass':                topmass,
+                    'TvsQCD':                 leading_fj.TvsQCD,
                 }
                 if region in mT:
                     variables['mT']           = mT[region]
@@ -1006,22 +1007,34 @@ class AnalysisProcessor(processor.ProcessorABC):
                 if 'm' in region:
                     variables['l1pt']      = leading_mu.pt
                     variables['l1eta']     = leading_mu.eta
+                # "N-1" plots: a variable the selection cuts on is shown without its own requirement,
+                # and with all the others. Variables not listed here are shown with the full selection.
+                nminusone = {
+                    'mindphirecoil':          'mindphi_'+region,
+                    'minDphirecoil':          'minDphi_'+region,
+                    'CaloMinusPfOverRecoil':  'calo_'+region,
+                    'njets':                  'fourjets',
+                    'nbtagM':                 'twobjets',
+                    'mTb':                    'ttveto_'+region,
+                    'wmass':                  'wmass',
+                    'topmass':                'topmass',
+                    'TvsQCD':                 'toptagged',
+                }
                 for variable in output:
                     if variable not in variables:
                         continue
-                    normalized_variable = {variable: normalize(variables[variable],cut)}
+                    cut_variable = ak.to_numpy(ak.where(
+                        fj_ntoptaggable==0,
+                        selection.all(*[c for c in regions[0][region] if c != nminusone.get(variable)]),
+                        selection.all(*[c for c in regions[1][region] if c != nminusone.get(variable)])
+                    ))
+                    normalized_variable = {variable: normalize(variables[variable],cut_variable)}
                     output[variable].fill(
                         region=region,
-                        ntoptaggable=normalize(fj_ntoptaggable, cut),
+                        ntoptaggable=normalize(fj_ntoptaggable, cut_variable),
                         **normalized_variable,
-                        weight=weight,
+                        weight=weights.weight()[cut_variable],
                     )
-                output['TvsQCD'].fill(
-                      region=region,
-                      TvsQCD=normalize(leading_fj.TvsQCD, cut),
-                      ntoptaggable=normalize(fj_ntoptaggable, cut),
-                      weight=weight
-                )
 
         def fill_btag(region):
             # Jets whose b-tag decision the analysis uses, in events passing the selection of the region

@@ -7,7 +7,8 @@
 # One entry per dataset:
 #   simulation: the dataset name of data/process.py, e.g. TTto4Q_TuneCP5_13p6TeV_powheg-pythia8
 #   data:       primary dataset and era, e.g. JetMET0_Run2024C
-# Files are read through the XCache of the analysis facility (root://xcache/).
+# The files are read from the site given with -t (default T2_CH_CERN). A dataset that is not entirely
+# at that site is requested there with a Rucio rule, as soon as this script is run.
 # Datasets and files come from the CMS dataset catalogue (DBS), queried directly with the grid proxy:
 # the DAS client (dasgoclient) does not work at coffea-casa.
 ###
@@ -27,9 +28,7 @@ parser.add_option('-m', '--metadata', help='name of the output: metadata/<name>.
 parser.add_option('-c', '--custom', action='store_true', dest='custom', help='custom samples, listed from the folders in this script instead of the dataset catalogue')
 parser.add_option('-k', '--skip', help='with --custom: text file with files to leave out, one per line', dest='skip')
 parser.add_option('-r', '--remove', action='store_true', dest='remove', help='with --custom: open every file and leave out the ones that cannot be opened; they are listed in data/removed_files.txt')
-# Optional: site where a copy of the datasets is requested with a Rucio rule, if they are not there
-# already (e.g. -t T2_US_Nebraska). Nothing is transferred unless this option is given.
-parser.add_option('-t', '--transfer', help='site where a copy of the datasets is requested (Rucio rule)', dest='transfer')
+parser.add_option('-t', '--transfer', help='site the files are read from: T2_CH_CERN (default) or T2_US_Nebraska (coffea-casa). Datasets that are not entirely at that site are requested there with a Rucio rule', dest='transfer', default='T2_CH_CERN')
 (options, args) = parser.parse_args()
 if not options.year or not options.metadata:
      parser.error('year (-y) and metadata (-m) are required, e.g. -y 2024 -m 2024')
@@ -45,8 +44,10 @@ campaigns['2024'] = {
     'Data': ['Run2024*MINIv6NANOv15'],
 }
 
-# Files from DAS are read through the XCache of the analysis facility
-xcache = "root://xcache/"
+# Prefix of the file paths for each site the files can be read from (option -t)
+globalredirect = {}
+globalredirect['T2_CH_CERN'] = "root://eoscms.cern.ch:1094/"
+globalredirect['T2_US_Nebraska'] = "root://xcache/" # through the XCache of coffea-casa
 
 # Dataset catalogue (DBS), queried with the grid proxy
 dbsurl = 'https://cmsweb.cern.ch/dbs/prod/global/DBSReader'
@@ -67,19 +68,32 @@ def dbs(api, **parameters):
     sys.exit('DBS query failed: '+url+'\n'+result[:500])
   return records
 
-# Rucio, used only with --transfer. The client comes from coffea and uses the grid proxy.
+# Rucio, for the transfers. The client comes from coffea and uses the grid proxy.
 rucio = None
 def transfer(pd, site):
-  # Requests a copy of the dataset at the site, unless a rule for that site exists already
+  # Requests a copy of the dataset at the site, unless all its files are there already
   global rucio
   if rucio is None:
     from coffea.dataset_tools import rucio_utils
     rucio = rucio_utils.get_rucio_client()
+  # A dataset is made of blocks of files: it is at the site if every block has a complete replica there
+  blocks = [block['name'] for block in rucio.list_content('cms', pd)]
+  missing = []
+  for block in blocks:
+    complete = False
+    for replica in rucio.list_dataset_replicas('cms', block):
+      if replica['rse'] == site and replica['available_length'] == replica['length']:
+        complete = True
+    if not complete:
+      missing.append(block)
+  print("Check if",pd,"is at",site+":",len(blocks)-len(missing),"of",len(blocks),"blocks are there")
+  if not missing:
+    return
+  # Already requested, and not yet complete
   rules = [rule for rule in rucio.list_did_rules('cms', pd) if rule['rse_expression'] == site]
   if rules:
     print("Rule(s) for",site,"already there, state:",[rule['state'] for rule in rules])
     return
-  print("No rule for",site)
   print("Initiating transfer")
   rucio.add_replication_rule(
     dids=[{'scope': 'cms', 'name': pd}],
@@ -100,6 +114,8 @@ custom['2024'] = []
 
 if options.year not in campaigns:
      sys.exit('Year '+options.year+' not available: '+', '.join(campaigns))
+if options.transfer not in globalredirect:
+     sys.exit('Site '+options.transfer+' not available: '+', '.join(globalredirect))
 
 def find(_list):
   if not _list:
@@ -183,7 +199,7 @@ for dataset in xsections.keys():
           entries[dataset] = {'files': [redirect+url for url in urllist if '/' in url], 'nevents': -1}
 
      else:
-          redirect = xcache
+          redirect = globalredirect[options.transfer]
           for campaign in campaigns[options.year]['Data' if isData else 'MC']:
               # Data: the primary dataset is split in several ones (JetMET0, JetMET1, ...)
               pattern="/"+dataset+("*" if isData else "")+"/"+campaign+"*/NANOAOD*"
@@ -195,8 +211,7 @@ for dataset in xsections.keys():
               print('Primary datasets are:',pds)
               for pd in pds:
                    print("Considering dataset",pd)
-                   if options.transfer:
-                     transfer(pd, options.transfer)
+                   transfer(pd, options.transfer)
                    # Simulation: /<dataset>/<campaign>-<conditions>-<version>/NANOAODSIM -> <dataset>
                    # Data:       /JetMET0/Run2024C-<processing>-<version>/NANOAOD        -> JetMET0_Run2024C
                    key = dataset

@@ -1,0 +1,229 @@
+import glob
+import io
+import os
+import tarfile
+import uuid
+from collections.abc import MutableMapping
+from urllib.parse import quote, unquote
+
+import numpy as np
+import zstandard
+
+
+class ColumnCache(MutableMapping):
+    """
+    Persistent cache of the columns read from the input files.
+
+    NanoAOD files are compressed with LZMA, which is slow to unpack. Every column that coffea
+    reads (one branch, for the events of one chunk) is saved here with fast compression (zstd),
+    and the next time the same column of the same chunk is needed it is taken from here instead
+    of the NanoAOD file.
+
+    coffea creates one object of this class for every chunk, and identifies a column with a key:
+
+        <unique ID of the input file>/<tree>/<first event>-<last event>/<attribute>/<branch and how to read it>
+
+    so the cache is only found again if the chunk size is the same.
+
+    Events used by the processor
+    ----------------------------
+    Until the processor says otherwise, columns are saved with all their events.
+    Once the processor has applied its preselection it calls `select(selected)`, with one boolean
+    per event of the chunk. From then on it promises to use only those events, and the columns
+    read after that point are saved with the values of all other events set to zero, which
+    compresses to almost nothing. The arrays keep their full length, so they stay aligned with
+    every other column.
+
+    The selection is saved next to the columns. A column saved this way is given back only after
+    `select` has been called, and only if every event selected now was also selected when the
+    column was saved. Otherwise it is read again from the NanoAOD file. A tighter preselection
+    therefore keeps using the cache, a looser one refills it, and no result depends on the cache.
+
+    Layout on disk
+    --------------
+        <folder>/<first two characters of the file ID>/<file ID>/<first event>-<last event>.<random name>.tar
+
+    Each tar file holds one entry per column: the key is the name, the content is the array in
+    numpy format compressed with zstd. Every process writes its own tar file, so no two processes
+    write to the same file. Columns touched for the first time in a later run go to a new tar file
+    next to the existing ones. Any of these files can be deleted at any time.
+    """
+
+    def __init__(self, folder):
+        self.folder = folder
+        self.selected = None   # one boolean per event of the chunk, once the processor has called select
+        self.in_memory = {}    # key -> array, for the columns already used in this chunk
+        self.whole = {}        # key -> (tar file, position, size) of a column saved with all its events
+        self.blanked = {}      # key -> list of (tar file, position, size) of a column saved with only the selected events
+        self.selections = {}   # tar file -> (tar file, position, size) of the selection its blanked columns were saved with
+        self.covers = {}       # tar file -> True if its selection contains every event selected now
+        self.listed = set()    # chunks whose tar files have already been listed
+        self.readers = {}      # tar file -> open file, for reading
+        self.writers = {}      # chunk -> open tar file, for the columns added by this object
+        self.selection_saved = set()   # chunks whose tar file already holds the selection
+
+    def select(self, selected):
+        assert self.selected is None, 'The events used by the processor can be declared only once per chunk'
+        self.selected = np.asarray(selected, dtype=bool)
+
+    def chunk_files(self, key):
+        file_id, tree, entry_range = key.split('/')[:3]
+        return os.path.join(self.folder, file_id[:2], file_id, entry_range)
+
+    def saved_columns(self, path):
+        # The columns saved in one tar file: (name, where it is in the file).
+        saved = []
+        size_on_disk = os.path.getsize(path)
+        try:
+            with tarfile.open(path) as tar:
+                for column in tar:
+                    # A file that is still being written, or that was cut short, can end with
+                    # an incomplete column.
+                    if column.offset_data + column.size > size_on_disk:
+                        break
+                    saved.append((column.name, (path, column.offset_data, column.size)))
+        except tarfile.ReadError:
+            pass
+        return saved
+
+    def list_chunk(self, key):
+        chunk = self.chunk_files(key)
+        if chunk in self.listed:
+            return
+        self.listed.add(chunk)
+        for path in glob.glob(glob.escape(chunk) + '.*.tar'):
+            for name, where in self.saved_columns(path):
+                if name.endswith('/selection'):
+                    self.selections[path] = where
+                elif name.endswith('/selected-events-only'):
+                    self.blanked.setdefault(name[:-len('/selected-events-only')], []).append(where)
+                else:
+                    self.whole[name] = where
+
+    def columns(self):
+        # What the cache holds, for all files and chunks together, without the part of the key
+        # that identifies the file and the chunk: e.g. 'data/Jet_pt%2C%21load%2C%21content'.
+        #   'all events':      columns saved with all their events at least once
+        #   'selected events': columns only ever saved with the selected events
+        # Used to fill the cache for other files with the same columns (see the processor).
+        all_events = set()
+        selected_events = set()
+        for path in glob.glob(os.path.join(glob.escape(self.folder), '*', '*', '*.tar')):
+            for name, where in self.saved_columns(path):
+                column = name.split('/', 3)[3]
+                if column == 'selection':
+                    continue
+                elif column.endswith('/selected-events-only'):
+                    selected_events.add(column[:-len('/selected-events-only')])
+                else:
+                    all_events.add(column)
+        return {'all events': sorted(all_events), 'selected events': sorted(selected_events - all_events)}
+
+    def read(self, path, position, size):
+        if path not in self.readers:
+            self.readers[path] = open(path, 'rb')
+        self.readers[path].seek(position)
+        compressed = self.readers[path].read(size)
+        return np.load(io.BytesIO(zstandard.ZstdDecompressor().decompress(compressed)), allow_pickle=False)
+
+    def write(self, chunk, name, array):
+        if chunk not in self.writers:
+            os.makedirs(os.path.dirname(chunk), exist_ok=True)
+            self.writers[chunk] = tarfile.open(chunk + '.' + uuid.uuid4().hex + '.tar', 'w')
+        uncompressed = io.BytesIO()
+        np.save(uncompressed, array, allow_pickle=False)
+        compressed = zstandard.ZstdCompressor(level=3).compress(uncompressed.getvalue())
+        column = tarfile.TarInfo(name=name)
+        column.size = len(compressed)
+        self.writers[chunk].addfile(column, io.BytesIO(compressed))
+        self.writers[chunk].fileobj.flush()
+
+    def find_blanked(self, key):
+        # A column saved with only the selected events can be used if the processor has declared
+        # its selection, and every event selected now was selected when the column was saved.
+        if self.selected is None:
+            return None
+        for path, position, size in self.blanked.get(key, []):
+            if path not in self.selections:
+                continue
+            if path not in self.covers:
+                selected_when_saved = self.read(*self.selections[path])
+                self.covers[path] = len(selected_when_saved) == len(self.selected) and not np.any(self.selected & ~selected_when_saved)
+            if self.covers[path]:
+                return path, position, size
+        return None
+
+    def blank(self, key, array):
+        # Returns a copy of the column with the values of the events that are not selected set to
+        # zero, or None if the column is not of a kind handled here (it is then saved whole).
+        parts = key.split('/')
+        if len(parts) != 5 or array.ndim != 1:
+            return None
+        file_id, tree, entry_range, attribute, how_to_read = parts
+        steps = unquote(how_to_read).split(',')
+        if attribute != 'data':
+            return None
+        if steps[1:] == ['!load']:
+            # One value per event, e.g. PuppiMET_pt
+            selected_values = self.selected
+        elif steps[1:] == ['!load', '!content']:
+            # Several values per event, e.g. Jet_pt: the number of values of every event comes
+            # from the offsets of its collection (nJet), which must already have been read.
+            collection = steps[0].split('_')[0]
+            offsets_key = '/'.join([file_id, tree, entry_range, 'offsets', quote('n' + collection + ',!load,!counts2offsets,!skip,!offsets', safe='')])
+            if offsets_key not in self.in_memory:
+                return None
+            offsets = self.in_memory[offsets_key]
+            if len(offsets) != len(self.selected) + 1:
+                return None
+            selected_values = np.repeat(self.selected, np.diff(offsets))
+        else:
+            return None
+        if len(selected_values) != len(array):
+            return None
+        blanked = array.copy()
+        blanked[~selected_values] = 0
+        return blanked
+
+    def __contains__(self, key):
+        self.list_chunk(key)
+        return key in self.in_memory or key in self.whole or self.find_blanked(key) is not None
+
+    def __getitem__(self, key):
+        self.list_chunk(key)
+        if key in self.in_memory:
+            return self.in_memory[key]
+        if key in self.whole:
+            array = self.read(*self.whole[key])
+        else:
+            where = self.find_blanked(key)
+            if where is None:
+                raise KeyError(key)
+            array = self.read(*where)
+        self.in_memory[key] = array
+        return array
+
+    def __setitem__(self, key, array):
+        self.in_memory[key] = array
+        if array.dtype == object:
+            return
+        chunk = self.chunk_files(key)
+        blanked = None
+        if self.selected is not None:
+            blanked = self.blank(key, array)
+        if blanked is None:
+            self.write(chunk, key, array)
+        else:
+            if chunk not in self.selection_saved:
+                self.write(chunk, '/'.join(key.split('/')[:3]) + '/selection', self.selected)
+                self.selection_saved.add(chunk)
+            self.write(chunk, key + '/selected-events-only', blanked)
+
+    def __delitem__(self, key):
+        del self.in_memory[key]
+
+    def __iter__(self):
+        return iter(set(self.in_memory) | set(self.whole) | set(self.blanked))
+
+    def __len__(self):
+        return len(set(self.in_memory) | set(self.whole) | set(self.blanked))

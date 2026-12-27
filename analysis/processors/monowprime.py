@@ -53,7 +53,7 @@ class AnalysisProcessor(processor.ProcessorABC):
                 ]
     }
 
-    def __init__(self, year, xsec, corrections, ids, common, btag, name=''):
+    def __init__(self, year, xsec, corrections, ids, common, btag, name='', columns=None):
 
         # name: the name given to the processors (option -n). Without the btag option, the output of the
         # run with the btag option is read from hists/btag_monowprime<name>/.
@@ -65,6 +65,13 @@ class AnalysisProcessor(processor.ProcessorABC):
         #             the maps back through BTagCorrector (BTV: efficiencies must be derived in the
         #             phase space of the analysis and per group of processes; here per dataset).
         self._btag = btag
+
+        # columns None: the events are processed (one of the two modes above).
+        # columns given: nothing is processed. The preselection is applied and the columns listed here
+        #                are read, so that they are saved in the column cache (run.py --cache) for the
+        #                runs that follow. The list is what the cache holds after the processor has
+        #                been run on a few files (ColumnCache.columns, see the end of this file).
+        self._columns = columns
         self._year = year
         self._lumi = 1000.*float(AnalysisProcessor.lumis[year])
         self._xsec = xsec
@@ -129,7 +136,7 @@ class AnalysisProcessor(processor.ProcessorABC):
         # maps of the two categories, made in postprocess. Read here, once, when the processor is created,
         # so that they are pickled with the processor and no file is read while the events are processed.
         # Not needed in 'btag' mode, which is the one producing these files.
-        if not self._btag:
+        if not self._btag and self._columns is None:
             self._btagmaps = {}
             for filename in glob.glob('hists/btag_monowprime'+name+'/*.coffea'):
                 dataset = os.path.basename(filename).replace('.coffea', '')
@@ -291,6 +298,40 @@ class AnalysisProcessor(processor.ProcessorABC):
 
         selected = lumimask & met_filters & (met_triggers | singleelectron_triggers)
 
+        # With the column cache (run.py --cache): the cache object of this chunk, otherwise None
+        column_cache = events.attrs['@events_factory'].buffer_cache
+
+        ###
+        # Filling the column cache only: the columns are read one by one and nothing else is done.
+        # First the ones needed for all events, then the preselection is declared, then the ones needed
+        # for the selected events only, which the cache saves with those events only.
+        # A column is identified by <file and chunk>/<column>; coffea's reader gives it from that key.
+        ###
+
+        if self._columns is not None:
+            assert column_cache is not None, 'This processor only fills the column cache: run.py needs the --cache option'
+            reader = events.attrs['@events_factory']._mapping
+            chunk = events.attrs['@events_factory']._partition_key
+
+            for column in self._columns['all events']:
+                if chunk+'/'+column in column_cache: continue
+                try:
+                    reader[chunk+'/'+column]()
+                except KeyError:
+                    # Not in this file, e.g. the generator columns in data
+                    continue
+
+            column_cache.select(selected)
+
+            for column in self._columns['selected events']:
+                if chunk+'/'+column in column_cache: continue
+                try:
+                    reader[chunk+'/'+column]()
+                except KeyError:
+                    continue
+
+            return {'events': len(events), 'selected': int(np.sum(selected))}
+
         # Empty histograms of the output; the sum of generator weights is filled below
         if self._btag:
             output = self.make_btag_output()
@@ -364,6 +405,11 @@ class AnalysisProcessor(processor.ProcessorABC):
                     shifts.append(({"genWeight": (events.genWeight*(1 + pdfas_unc))[selected]}, "pdfUp"))
                     output['sumw'].fill(systematic='pdfDown', weight=ak.sum(events.genWeight*(1 - pdfas_unc)))
                     shifts.append(({"genWeight": (events.genWeight*(1 - pdfas_unc))[selected]}, "pdfDown"))
+
+        # Only the selected events are used from here on. With the column cache (run.py --cache),
+        # the columns read after this point are saved on disk with those events only.
+        if column_cache is not None:
+            column_cache.select(selected)
 
         events = events[selected]
 
@@ -1286,6 +1332,7 @@ if __name__ == '__main__':
     parser.add_option('-m', '--metadata', help='metadata', dest='metadata')
     parser.add_option('-n', '--name', help='name', dest='name')
     parser.add_option('-b', '--btag', help="for b-tagging efficiency maps", action="store_true", default=False)
+    parser.add_option('-c', '--cache', help="only fill the column cache: folder of a cache filled by running the processor on a few files; the columns found there are read for all files", dest='cache', default=None)
     (options, args) = parser.parse_args()
 
 
@@ -1298,13 +1345,24 @@ if __name__ == '__main__':
     common      = load('data/common.coffea')
     name        = 'monowprime'+options.name
     if options.btag: name = 'btag_'+name
-    
+
+    # Filling the column cache only: the list of columns is taken from a cache that already holds
+    # what the processor reads, and the corrections are not needed.
+    columns = None
+    if options.cache:
+        from libs.columncache import ColumnCache
+        columns = ColumnCache(options.cache).columns()
+        print(len(columns['all events']), 'columns to read for all events,', len(columns['selected events']), 'for the selected events')
+        corrections = {}
+        name = 'cache_monowprime'+options.name
+
     processor_instance=AnalysisProcessor(year=options.year,
                                          xsec=xsec,
                                          corrections=corrections,
                                          ids=ids,
                                          common=common,
                                          btag=options.btag,
-                                         name=options.name)
+                                         name=options.name,
+                                         columns=columns)
 
     save(processor_instance, 'data/'+name+'.processor')

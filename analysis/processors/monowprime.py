@@ -260,7 +260,14 @@ class AnalysisProcessor(processor.ProcessorABC):
 
     def process(self, events):
         isData = not hasattr(events, "genWeight")
+        lumimask = np.ones(len(events), dtype='bool')
+        if isData:
+            lumimask = AnalysisProcessor.lumiMasks[self._year](events.run, events.luminosityBlock)
+            events = events[lumimask]
 
+        nominal = {"Jet": jets, "SubJet": subjets, "FatJet": fatjets, "PuppiMET": met, "Muon": muons}
+        shifts = [(nominal, None)]
+        
         ###
         # Theory variations, in simulation only (data has no genWeight).
         # LHEScaleWeight, PSWeight and LHEPdfWeight hold, for each event, the ratio of the varied
@@ -283,45 +290,52 @@ class AnalysisProcessor(processor.ProcessorABC):
         # 101 and 102 (arXiv:1510.03865 uses 0.1165 and 0.1195; Eqs. (29)-(30) rescale for other values).
         ###
 
-        # Factor of each theory variation with respect to the nominal generator weight, for each event
-        theory = {}
-        if self._systematics and not isData and not self._btag:
-
-            # Renormalisation and factorisation scales: envelope of the seven-point variation.
-            # LHEScaleWeight (muR, muF): [0] (0.5, 0.5), [1] (0.5, 1), [3] (1, 0.5), [4] (1, 1), [5] (1, 2), [7] (2, 1), [8] (2, 2)
-            if hasattr(events, 'LHEScaleWeight') and ak.all(ak.num(events.LHEScaleWeight, axis=1) == 9):
-                seven_points = events.LHEScaleWeight[:, [0, 1, 3, 4, 5, 7, 8]]
-                theory['scaleUp']   = ak.max(seven_points, axis=1)
-                theory['scaleDown'] = ak.min(seven_points, axis=1)
-
-            # Parton shower. PSWeight: [0] ISR up, [1] FSR up, [2] ISR down, [3] FSR down
-            if hasattr(events, 'PSWeight') and ak.all(ak.num(events.PSWeight, axis=1) == 4):
-                theory['ISRUp']   = events.PSWeight[:, 0]
-                theory['ISRDown'] = events.PSWeight[:, 2]
-                theory['FSRUp']   = events.PSWeight[:, 1]
-                theory['FSRDown'] = events.PSWeight[:, 3]
-
-            # Parton distribution functions and alpha_S, combined in quadrature for each event.
-            # LHEPdfWeight: [1]-[100] Hessian members, [101] and [102] the two alpha_S variations
-            if hasattr(events, 'LHEPdfWeight') and ak.all(ak.num(events.LHEPdfWeight, axis=1) == 103):
-                pdf_members = events.LHEPdfWeight[:, 1:101]
-                pdf_unc     = np.sqrt(ak.sum((pdf_members - 1)**2, axis=1))
-                alphas_unc  = abs(events.LHEPdfWeight[:, 102] - events.LHEPdfWeight[:, 101])/2
-                pdfas_unc   = np.sqrt(pdf_unc**2 + alphas_unc**2)
-                theory['pdfUp']   = 1 + pdfas_unc
-                theory['pdfDown'] = 1 - pdfas_unc
-
-        ###
-        # Sum of generator weights, over all the events of the chunk, before any selection: the nominal one
-        # and the one of each theory variation, which changes the generator weights. It normalises the
-        # histograms to cross section and luminosity (macros/scale.py).
-        ###
-
-        sumw = hist.Hist(hist.axis.StrCategory([], name='systematic', growth=True), storage=hist.storage.Double())
         if not isData and not self._btag:
+            output['sumw'] = hist.Hist(hist.axis.StrCategory([], name='systematic', growth=True), storage=hist.storage.Double())
             sumw.fill(systematic='nominal', weight=ak.sum(events.genWeight))
-            for variation in theory:
-                sumw.fill(systematic=variation, weight=ak.sum(events.genWeight*theory[variation]))
+            
+            # Factor of each theory variation with respect to the nominal generator weight, for each event
+            if self._systematics:
+            
+                # Renormalisation and factorisation scales: envelope of the seven-point variation.
+                # LHEScaleWeight (muR, muF): [0] (0.5, 0.5), [1] (0.5, 1), [3] (1, 0.5), [4] (1, 1), [5] (1, 2), [7] (2, 1), [8] (2, 2)
+                if hasattr(events, 'LHEScaleWeight') and ak.all(ak.num(events.LHEScaleWeight, axis=1) == 9):
+                    seven_points = events.LHEScaleWeight[:, [0, 1, 3, 4, 5, 7, 8]]
+                    #theory['scaleUp']   = ak.max(seven_points, axis=1)
+                    sumw.fill(systematic='scaleUp', weight=ak.sum(events.genWeight*ak.max(seven_points, axis=1)))
+                    shifts.append(({**nominal, "genWeight": events.genWeight*ak.max(seven_points, axis=1)}, "scaleUp"))
+                    #theory['scaleDown'] = ak.min(seven_points, axis=1)
+                    sumw.fill(systematic='scaleDown', weight=ak.sum(events.genWeight*ak.min(seven_points, axis=1)))
+                    shifts.append(({**nominal, "genWeight": events.genWeight*ak.min(seven_points, axis=1)}, "scaleDown"))
+    
+                # Parton shower. PSWeight: [0] ISR up, [1] FSR up, [2] ISR down, [3] FSR down
+                if hasattr(events, 'PSWeight') and ak.all(ak.num(events.PSWeight, axis=1) == 4):
+                    #theory['ISRUp']   = events.PSWeight[:, 0]
+                    sumw.fill(systematic='ISRUp', weight=ak.sum(events.genWeight*events.PSWeight[:, 0]))
+                    shifts.append(({**nominal, "genWeight": events.genWeight*events.PSWeight[:, 0]}, "ISRUp"))
+                    #theory['ISRDown'] = events.PSWeight[:, 2]
+                    sumw.fill(systematic='ISRDown', weight=ak.sum(events.genWeight*events.PSWeight[:, 2]))
+                    shifts.append(({**nominal, "genWeight": events.genWeight*events.PSWeight[:, 2]}, "ISRDown"))
+                    #theory['FSRUp']   = events.PSWeight[:, 1]
+                    sumw.fill(systematic='FSRUp', weight=ak.sum(events.genWeight*events.PSWeight[:, 1]))
+                    shifts.append(({**nominal, "genWeight": events.genWeight*events.PSWeight[:, 1]}, "FSRUp"))
+                    #theory['FSRDown'] = events.PSWeight[:, 3]
+                    sumw.fill(systematic='FSRDown', weight=ak.sum(events.genWeight*events.PSWeight[:, 3]))
+                    shifts.append(({**nominal, "genWeight": events.genWeight*events.PSWeight[:, 3]}, "FSRDown"))
+    
+                # Parton distribution functions and alpha_S, combined in quadrature for each event.
+                # LHEPdfWeight: [1]-[100] Hessian members, [101] and [102] the two alpha_S variations
+                if hasattr(events, 'LHEPdfWeight') and ak.all(ak.num(events.LHEPdfWeight, axis=1) == 103):
+                    pdf_members = events.LHEPdfWeight[:, 1:101]
+                    pdf_unc     = np.sqrt(ak.sum((pdf_members - 1)**2, axis=1))
+                    alphas_unc  = abs(events.LHEPdfWeight[:, 102] - events.LHEPdfWeight[:, 101])/2
+                    pdfas_unc   = np.sqrt(pdf_unc**2 + alphas_unc**2)
+                    #theory['pdfUp']   = 1 + pdfas_unc
+                    sumw.fill(systematic='pdfUp', weight=ak.sum(events.genWeight*(1 + pdfas_unc)))
+                    shifts.append(({**nominal, "genWeight": events.genWeight*(1 + pdfas_unc)}, "pdfUp"))
+                    #theory['pdfDown'] = 1 - pdfas_unc
+                    sumw.fill(systematic='pdfDown', weight=ak.sum(events.genWeight*(1 - pdfas_unc)))
+                    shifts.append(({**nominal, "genWeight": events.genWeight*(1 - pdfas_unc)}, "pdfDown"))
 
         ###
         # Trigger selection first. Every region requires one of these triggers (the pTmiss ones in the
@@ -330,20 +344,23 @@ class AnalysisProcessor(processor.ProcessorABC):
         # expensive part. Nothing is lost: these events would fail every region.
         ###
 
+        met_filters =  np.ones(len(events), dtype='bool')
+        #if isData: met_filters = met_filters & events.Flag['eeBadScFilter']#this filter is recommended for data only
+        for flag in AnalysisProcessor.met_filters[self._year]:
+            met_filters = met_filters & events.Flag[flag]
+        events = events[met_filters]
+
         trigger = np.zeros(len(events), dtype='bool')
         for path in self._met_triggers[self._year] + self._singleelectron_triggers[self._year]:
             if not hasattr(events.HLT, path): continue
             trigger = trigger | ak.to_numpy(events.HLT[path])
         events = events[trigger]
-        for variation in theory:
-            theory[variation] = theory[variation][trigger]
 
         # Chunks in which no event fires a trigger
         if len(events) == 0:
             if self._btag:
                 return self.make_btag_output()
             output = self.make_output()
-            output['sumw'] = sumw
             return output
 
         ###
@@ -426,8 +443,6 @@ class AnalysisProcessor(processor.ProcessorABC):
         # A theory variation replaces genWeight by genWeight times its per-event factor.
         ###
 
-        nominal = {"Jet": jets, "SubJet": subjets, "FatJet": fatjets, "PuppiMET": met, "Muon": muons}
-        shifts = [(nominal, None)]
         if self._systematics and not isData and not self._btag:
             for variation in [f'JES_{source}' for source in self._jes_sources] + ['JER']:
                 for direction, label in [('up', 'Up'), ('down', 'Down')]:
@@ -462,13 +477,9 @@ class AnalysisProcessor(processor.ProcessorABC):
                 muons = ak.with_field(muons, MuonScaRe.pt_resol_var(pt_scaled, pt_smeared, muons.eta, 'dn', muon_cset, nested=True), 'pt')
                 shifts.append(({**nominal, "Muon": muons}, 'muon_resolutionDown'))
 
-            # Theory variations: genWeight times the factor of the variation, computed at the top of process
-            for variation in theory:
-                shifts.append(({**nominal, "genWeight": events.genWeight*theory[variation]}, variation))
+            
 
         output = processor.accumulate(self.process_shift(update(events, collections), name) for collections, name in shifts)
-        if not self._btag:
-            output['sumw'] = sumw
         return output
 
     def process_shift(self, events, shift_name):
@@ -971,31 +982,6 @@ class AnalysisProcessor(processor.ProcessorABC):
         # Selections
         ###
 
-        lumimask = np.ones(len(events), dtype='bool')
-        if isData:
-            lumimask = AnalysisProcessor.lumiMasks[self._year](events.run, events.luminosityBlock)
-        selection.add('lumimask', lumimask)
-
-        met_filters =  np.ones(len(events), dtype='bool')
-        #if isData: met_filters = met_filters & events.Flag['eeBadScFilter']#this filter is recommended for data only
-        for flag in AnalysisProcessor.met_filters[self._year]:
-            met_filters = met_filters & events.Flag[flag]
-        selection.add('met_filters',met_filters)
-
-        triggers = np.zeros(len(events), dtype='bool')
-        for path in self._met_triggers[self._year]:
-            if not hasattr(events.HLT, path): continue
-            triggers = triggers | events.HLT[path]
-        selection.add('met_triggers', triggers)
-
-        triggers = np.zeros(len(events), dtype='bool')
-        for path in self._singleelectron_triggers[self._year]:
-            if not hasattr(events.HLT, path): continue
-            triggers = triggers | events.HLT[path]
-        selection.add('singleelectron_triggers', triggers)
-
-
-
         selection.add('iszeroL', (e_nloose==0)&(mu_nloose==0)&(tau_nloose==0)&(pho_nloose==0))
         selection.add('isoneM', (e_nloose==0)&(mu_ntight==1)&(mu_nloose==1)&(tau_nloose==0)&(pho_nloose==0))
         selection.add('isoneE', (e_ntight==1)&(e_nloose==1)&(mu_nloose==0)&(tau_nloose==0)&(pho_nloose==0))
@@ -1020,15 +1006,15 @@ class AnalysisProcessor(processor.ProcessorABC):
         regions = [
             {
                 # Resolved
-                'sr': ['topmass','wmass','fourjets','twobjets','iszeroL','met_filters','jetvetomap','met_triggers'],
-                'tmcr': ['topmass','wmass','fourjets','twobjets','isoneM','met_filters','jetvetomap','met_triggers'],
-                'tecr': ['topmass','wmass','fourjets','twobjets','isoneE','met_filters','jetvetomap','singleelectron_triggers','met100'],
+                'sr': ['topmass','wmass','fourjets','twobjets','iszeroL','met_filters','jetvetomap'],
+                'tmcr': ['topmass','wmass','fourjets','twobjets','isoneM','met_filters','jetvetomap'],
+                'tecr': ['topmass','wmass','fourjets','twobjets','isoneE','met_filters','jetvetomap','met100'],
             },
             {
                 # Boosted
-                'sr': ['toptagged','fatjet','iszeroL','extrab','met_filters','jetvetomap','met_triggers'],
-                'tmcr': ['toptagged','isoneM','fatjet','extrab','met_filters','jetvetomap','met_triggers'],
-                'tecr': ['toptagged','isoneE','fatjet','extrab','met_filters','jetvetomap','singleelectron_triggers','met100'],
+                'sr': ['toptagged','fatjet','iszeroL','extrab','met_filters','jetvetomap'],
+                'tmcr': ['toptagged','isoneM','fatjet','extrab','met_filters','jetvetomap'],
+                'tecr': ['toptagged','isoneE','fatjet','extrab','met_filters','jetvetomap','met100'],
             },
         ]
 

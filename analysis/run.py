@@ -29,8 +29,8 @@ def run(processor_instance, samplefiles):
     elif options.executor == 'gateway':
         # Dask Gateway (Purdue AF). A user can have one cluster: if it exists it is used as it is,
         # otherwise it is created here, with the software environment of this repository (pixi.toml)
-        # and the environment variables of this session (grid proxy, PYTHONPATH).
-        # The gateway shuts a cluster down one hour after the last script using it has ended.
+        # and the environment variables of this session (grid proxy, PYTHONPATH), and it is shut
+        # down when this script ends.
         from dask_gateway import Gateway
         gateway = Gateway()
         clusters = gateway.list_clusters()

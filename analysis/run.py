@@ -45,7 +45,7 @@ def run(processor_instance, samplefiles):
                         )
 
         os.system("mkdir -p hists/"+options.processor)
-        save(output,'hists/'+options.processor+'/'+dataset+'.futures')        
+        save(output,'hists/'+options.processor+'/'+dataset+'.coffea')        
         dt = time.time() - tstart
         nworkers = options.workers
         print("%.2f us*cpu overall" % (1e6*dt*nworkers, ))

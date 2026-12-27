@@ -643,9 +643,23 @@ class AnalysisProcessor(processor.ProcessorABC):
         # Soft-drop mass: invariant mass of the two subjets, which carry the AK4 energy scale and resolution
         # corrections (JME jet-mass recommendation; no further mass correction needed). Residual uncertainties,
         # not applied here: 1% on the mass scale, 2% on the mass resolution; provisional for 2024.
-        # The subjets are taken from events.SubJet, not from fj.subjets: that cross-reference returns the
-        # subjets as stored in the file, without the corrections and variations applied in process.
-        sd = events.SubJet._apply_global_index(fj.subJetIdxG).sum()
+        # The subjets are taken from events.SubJet, which holds the corrected ones, through their position
+        # within the event (subJetIdx1 and subJetIdx2, -1 when the subjet does not exist). Not through
+        # fj.subjets or subJetIdxG: those count positions from the start of the chunk as read from the file,
+        # so they return the uncorrected subjets and are no longer valid after the trigger selection in process.
+        subjet1 = events.SubJet[ak.mask(fj.subJetIdx1, fj.subJetIdx1 >= 0)]
+        subjet2 = events.SubJet[ak.mask(fj.subJetIdx2, fj.subJetIdx2 >= 0)]
+        # Sum of the two four-momenta; a subjet that does not exist contributes zero
+        sd = ak.zip(
+            {
+                "x": ak.fill_none(subjet1.x, 0.) + ak.fill_none(subjet2.x, 0.),
+                "y": ak.fill_none(subjet1.y, 0.) + ak.fill_none(subjet2.y, 0.),
+                "z": ak.fill_none(subjet1.z, 0.) + ak.fill_none(subjet2.z, 0.),
+                "t": ak.fill_none(subjet1.t, 0.) + ak.fill_none(subjet2.t, 0.),
+            },
+            with_name="LorentzVector",
+            behavior=vector.behavior,
+        )
         fj['msd_corr'] = sd.mass
         # Soft-drop (groomed) pT, from the same subjets. Not used yet: fj.pt is the AK8 jet pT with the AK8 corrections.
         fj['ptsd'] = sd.pt

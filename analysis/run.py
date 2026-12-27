@@ -27,6 +27,8 @@ def run(processor_instance, samplefiles):
     runner = processor.Runner(executor=executor,
                               schema=NanoAODSchema,
                               skipbadfiles=True,
+                              chunksize=options.chunksize,
+                              maxchunks=options.maxchunks,
                               )
     for dataset, info in samplefiles.items():
         filelist = {}
@@ -58,6 +60,8 @@ if __name__ == '__main__':
     parser.add_option('-e', '--executor', help="'futures' (default, local processes) or 'dask' (the cluster of the analysis facility)", dest='executor', default='futures')
     parser.add_option('-s', '--scheduler', help='Address of the Dask scheduler', dest='scheduler', default='tls://localhost:8786')
     parser.add_option('-w', '--workers', help='Number of workers to use for multi-worker executors (e.g. futures or condor)', dest='workers', type=int, default=8)
+    parser.add_option('-c', '--chunksize', help='Number of events processed at a time (default 100000)', dest='chunksize', type=int, default=100000)
+    parser.add_option('-x', '--maxchunks', help='For tests: stop after this number of chunks of each dataset (default: all)', dest='maxchunks', type=int, default=None)
     (options, args) = parser.parse_args()
     
     processor_instance=load('data/'+options.processor+'.processor')

@@ -43,9 +43,13 @@ def scale(folder):
                 # 'systematic' is the second axis of the histogram (after 'region')
                 view = hists[key][dataset].view(flow=True)
                 for i, systematic in enumerate(hists[key][dataset].axes['systematic']):
-                    # Slice i of the systematic axis, divided by its own sum of generator weights
-                    view['value'][:, i]    /= sumw[systematic]
-                    view['variance'][:, i] /= sumw[systematic]**2
+                    # Slice i of the systematic axis, divided by its sum of generator weights: its own for a
+                    # theory variation, which changes the generator weights, the nominal one for the others
+                    norm = sumw['nominal']
+                    if systematic in sumw.axes['systematic']:
+                        norm = sumw[systematic]
+                    view['value'][:, i]    /= norm
+                    view['variance'][:, i] /= norm**2
     print('Histograms scaled')
 
 

@@ -54,24 +54,25 @@ class AnalysisProcessor(processor.ProcessorABC):
                 ]
     }
 
-    def __init__(self, year, xsec, corrections, ids, common, btag, name='', columns=None):
+    def __init__(self, year, xsec, corrections, ids, common, mode='analysis', name='', columns=None):
 
-        # name: the name given to the processors (option -n). Without the btag option, the output of the
-        # run with the btag option is read from hists/btag_monowprime<name>/.
+        # name: the name given to the processors (option -n). In analysis mode, the output of the
+        # run in btag mode is read from hists/btag_monowprime<name>/.
 
-        # btag False: templates and control histograms, with the b-tagging event weight.
-        # btag True:  b-tagging efficiency maps only (simulation, nominal collections, no event
-        #             weights), filled in the phase space of the signal regions without their
-        #             b-tag requirements. To be run once, before the run without the option, which reads
-        #             the maps back through BTagCorrector (BTV: efficiencies must be derived in the
-        #             phase space of the analysis and per group of processes; here per dataset).
-        self._btag = btag
-
-        # columns None: the events are processed (one of the two modes above).
-        # columns given: nothing is processed. The preselection is applied and the columns listed here
-        #                are read, so that they are saved in the column cache (run.py --cache) for the
-        #                runs that follow. The list is what the cache holds after the processor has
-        #                been run on a few files (ColumnCache.columns, see the end of this file).
+        # mode 'analysis': templates and control histograms, with the b-tagging event weight.
+        # mode 'btag':     b-tagging efficiency maps only (simulation, nominal collections, no event
+        #                  weights), filled in the phase space of the signal regions without their
+        #                  b-tag requirements. To be run once, before analysis mode, which reads
+        #                  the maps back through BTagCorrector (BTV: efficiencies must be derived in the
+        #                  phase space of the analysis and per group of processes; here per dataset).
+        # mode 'cache':    nothing is processed. The preselection is applied and the columns listed in
+        #                  the columns argument are read, so that they are saved in the column cache
+        #                  (run.py --cache) for the runs that follow. The list is what the cache holds
+        #                  after the processor has been run on a few files (ColumnCache.columns, see
+        #                  the end of this file).
+        if mode not in ('analysis', 'btag', 'cache'):
+            raise ValueError(f"Unknown mode '{mode}': use 'analysis', 'btag' or 'cache'")
+        self._mode = mode
         self._columns = columns
         self._year = year
         self._lumi = 1000.*float(AnalysisProcessor.lumis[year])
@@ -137,7 +138,7 @@ class AnalysisProcessor(processor.ProcessorABC):
         # maps of the two categories, made in postprocess. Read here, once, when the processor is created,
         # so that they are pickled with the processor and no file is read while the events are processed.
         # Not needed in 'btag' mode, which is the one producing these files.
-        if not self._btag and self._columns is None:
+        if self._mode == 'analysis':
             self._btagmaps = {}
             for filename in glob.glob('hists/btag_monowprime'+name+'/*.coffea'):
                 dataset = os.path.basename(filename).replace('.coffea', '')
@@ -309,7 +310,7 @@ class AnalysisProcessor(processor.ProcessorABC):
         # A column is identified by <file and chunk>/<column>; coffea's reader gives it from that key.
         ###
 
-        if self._columns is not None:
+        if self._mode == 'cache':
             assert column_cache is not None, 'This processor only fills the column cache: run.py needs the --cache option'
             reader = events.attrs['@events_factory']._mapping
             chunk = events.attrs['@events_factory']._partition_key
@@ -334,7 +335,7 @@ class AnalysisProcessor(processor.ProcessorABC):
             return {'events': len(events), 'selected': int(np.sum(selected))}
 
         # Empty histograms of the output; the sum of generator weights is filled below
-        if self._btag:
+        if self._mode == 'btag':
             output = self.make_btag_output()
         else:
             output = self.make_output()
@@ -369,7 +370,7 @@ class AnalysisProcessor(processor.ProcessorABC):
         # the one of each theory variation, which changes the generator weights. It normalises the histograms
         # to cross section and luminosity (macros/scale.py). For each theory variation, the pass over the
         # events gets the varied generator weights of the selected events.
-        if not isData and not self._btag:
+        if not isData and self._mode == 'analysis':
             output['sumw'].fill(systematic='nominal', weight=ak.sum(events.genWeight))
             
             # Factor of each theory variation with respect to the nominal generator weight, for each event
@@ -456,7 +457,7 @@ class AnalysisProcessor(processor.ProcessorABC):
             fatjets['pt_gen'] = ak.values_astype(ak.fill_none(fatjets.nearest(events.GenJetAK8, threshold=0.4).pt, 0.), np.float32)
             # b-tagging efficiency maps: only the nominal jets are used, so the factories without the
             # energy scale uncertainty sources are taken (see corrections.py)
-            mc = 'mc_nominal' if self._btag else 'mc'
+            mc = 'mc_nominal' if self._mode == 'btag' else 'mc'
             jets    = jet_factory[mc].build(jets)
             subjets = jet_factory[mc].build(subjets)
             fatjets = fatjet_factory[mc].build(fatjets)
@@ -508,7 +509,7 @@ class AnalysisProcessor(processor.ProcessorABC):
             "met_triggers": met_triggers[selected],
             "singleelectron_triggers": singleelectron_triggers[selected],
         }
-        if self._systematics and not isData and not self._btag:
+        if self._systematics and not isData and self._mode == 'analysis':
             for variation in [f'JES_{source}' for source in self._jes_sources] + ['JER']:
                 for direction, label in [('up', 'Up'), ('down', 'Down')]:
                     shifts.append((
@@ -558,7 +559,7 @@ class AnalysisProcessor(processor.ProcessorABC):
 
         isData = not hasattr(events, "genWeight")
         selection = PackedSelection(dtype="uint64")
-        if self._btag:
+        if self._mode == 'btag':
             output = self.make_btag_output()
         else:
             output = self.make_output()
@@ -907,7 +908,7 @@ class AnalysisProcessor(processor.ProcessorABC):
         # added in one place, in the loop over the regions below.
 
         # No event weight is computed in 'btag' mode: the efficiency maps are filled unweighted (BTV)
-        if not isData and not self._btag:
+        if not isData and self._mode == 'analysis':
             
             gen = events.GenPart
 
@@ -1221,7 +1222,7 @@ class AnalysisProcessor(processor.ProcessorABC):
                 for category in regions:
                     category[region].append('mT_'+region)
 
-            if self._btag:
+            if self._mode == 'btag':
                 # Signal regions only: the control region requirements do not change the jet kinematics
                 if region.startswith('sr'):
                     fill_btag(region)
@@ -1262,7 +1263,7 @@ class AnalysisProcessor(processor.ProcessorABC):
                     continue
                 fill(region, systematic)
 
-        if self._btag:
+        if self._mode == 'btag':
             # Jet counts: no normalisation to cross section and luminosity
             return output
 
@@ -1289,7 +1290,7 @@ class AnalysisProcessor(processor.ProcessorABC):
         # hadron flavour (0, 4, 5), |eta| and pT. Empty bins get efficiency 0. The signal regions are added together.
         ###
 
-        if self._btag:
+        if self._mode == 'btag':
             wp_names = {'loose': 'L', 'medium': 'M', 'tight': 'T', 'xtight': 'XT', 'xxtight': 'XXT'}
             accumulator['maps'] = {}
             for category, ntoptaggable in [('resolved', 0), ('boosted', 1)]:
@@ -1332,8 +1333,8 @@ if __name__ == '__main__':
     parser.add_option('-y', '--year', help='year', dest='year')
     parser.add_option('-m', '--metadata', help='metadata', dest='metadata')
     parser.add_option('-n', '--name', help='name', dest='name')
-    parser.add_option('-b', '--btag', help="for b-tagging efficiency maps", action="store_true", default=False)
-    parser.add_option('-c', '--cache', help="only fill the column cache: folder of a cache filled by running the processor on a few files; the columns found there are read for all files", dest='cache', default=None)
+    parser.add_option('-o', '--mode', help="'analysis' (default), 'btag' (b-tagging efficiency maps) or 'cache' (only fill the column cache)", dest='mode', default='analysis')
+    parser.add_option('-c', '--cache', help="with --mode cache: folder of a cache filled by running the processor on a few files; the columns found there are read for all files", dest='cache', default=None)
     (options, args) = parser.parse_args()
 
 
@@ -1345,26 +1346,28 @@ if __name__ == '__main__':
     ids         = load('data/ids.coffea')
     common      = load('data/common.coffea')
     name        = 'monowprime'+options.name
-    if options.btag: name = 'btag_'+name
+    if options.mode == 'btag': name = 'btag_'+name
 
     # Filling the column cache only: the list of columns is taken from a cache that already holds
     # what the processor reads, and the corrections are not needed.
     columns = None
-    if options.cache:
+    if options.mode == 'cache':
+        if not options.cache:
+            sys.exit('Mode cache needs the folder of a column cache: --cache <folder>')
         from libs.columncache import ColumnCache
         columns = ColumnCache(options.cache).columns()
         if not columns['all events'] and not columns['selected events']:
             sys.exit('No columns found in '+options.cache+': run the processor with run.py --cache on one file first')
         print(len(columns['all events']), 'columns to read for all events,', len(columns['selected events']), 'for the selected events')
         corrections = {}
-        name = 'cache_monowprime'+options.name
+        name = 'cache_'+name
 
     processor_instance=AnalysisProcessor(year=options.year,
                                          xsec=xsec,
                                          corrections=corrections,
                                          ids=ids,
                                          common=common,
-                                         btag=options.btag,
+                                         mode=options.mode,
                                          name=options.name,
                                          columns=columns)
 

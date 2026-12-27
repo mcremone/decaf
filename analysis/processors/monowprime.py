@@ -1106,9 +1106,9 @@ class AnalysisProcessor(processor.ProcessorABC):
                 selection.all(*[c for c in regions[0][region] if c not in ('twobjets', 'wmass', 'topmass', 'ttveto_'+region)]),
                 selection.all(*[c for c in regions[1][region] if c not in ('extrab', 'ttveto_'+region)])
             )
-            jets = ak.where(fj_ntoptaggable==0, j_clean, j_iso)
-            jets['ntoptaggable'] = fj_ntoptaggable
-            jets = jets[cut]
+            jets = ak.where(fj_ntoptaggable==0, j_clean, j_iso)[cut]
+            # The number of top-taggable AK8 jets of the event, repeated for each of its jets
+            ntoptaggable = ak.broadcast_arrays(fj_ntoptaggable[cut], jets.pt)[0]
 
             for wp, threshold in btagWPs.items():
                 passbtag = (jets.btagUParTAK4B > threshold)
@@ -1120,7 +1120,7 @@ class AnalysisProcessor(processor.ProcessorABC):
                         flavor=ak.flatten(jets[mask].hadronFlavour),
                         pt=ak.flatten(jets[mask].pt),
                         abseta=ak.flatten(abs(jets[mask].eta)),
-                        ntoptaggable=ak.flatten(jets[mask].ntoptaggable),
+                        ntoptaggable=ak.flatten(ntoptaggable[mask]),
                     )
 
         isFilled = False

@@ -15,6 +15,7 @@ from coffea.nanoevents.methods import vector
 import gzip
 import glob
 import os
+import sys
 
 def update(events, collections):
     """Return a shallow copy of events array with some collections swapped out"""
@@ -1352,6 +1353,8 @@ if __name__ == '__main__':
     if options.cache:
         from libs.columncache import ColumnCache
         columns = ColumnCache(options.cache).columns()
+        if not columns['all events'] and not columns['selected events']:
+            sys.exit('No columns found in '+options.cache+': run the processor with run.py --cache on one file first')
         print(len(columns['all events']), 'columns to read for all events,', len(columns['selected events']), 'for the selected events')
         corrections = {}
         name = 'cache_monowprime'+options.name

@@ -816,13 +816,8 @@ class AnalysisProcessor(processor.ProcessorABC):
         #Calculating weights
         ###
 
-        # One set of event weights for each region, since the trigger and lepton weights depend on the region.
-        # In data, and in 'btag' mode (efficiency maps filled unweighted, BTV), nothing is added: all weights are 1.
-        weights = {
-            'sr':   Weights(len(events), storeIndividual=True),
-            'tmcr': Weights(len(events), storeIndividual=True),
-            'tecr': Weights(len(events), storeIndividual=True),
-        }
+        # The inputs to the event weights are computed here, in simulation. The weights themselves are all
+        # added in one place, in the loop over the regions below.
 
         # No event weight is computed in 'btag' mode: the efficiency maps are filled unweighted (BTV)
         if not isData and self._mode == 'analysis':
@@ -956,29 +951,6 @@ class AnalysisProcessor(processor.ProcessorABC):
             # between periods and a part separate for each: the same lines, with 'up_correlated',
             # 'down_correlated', 'up_uncorrelated' and 'down_uncorrelated' in place of 'up' and 'down'.
 
-            ###
-            # All the event weights, added here for each region
-            ###
-
-            ones = np.ones(len(events), dtype='float')
-            for region in weights:
-                if hasattr(events, "L1PreFiringWeight"):
-                    weights[region].add('prefiring', events.L1PreFiringWeight.Nom, events.L1PreFiringWeight.Up, events.L1PreFiringWeight.Dn)
-                weights[region].add('genw', events.genWeight)
-                weights[region].add('nlo_ewk', nlo_ewk, nlo_ewk_up, nlo_ewk_down)
-                weights[region].add('pileup', pu)
-                weights[region].add('trig', trig[region])
-                weights[region].add('ids', ids[region])
-                weights[region].add('reco', reco[region])
-                weights[region].add('isolation', isolation[region])
-                weights[region].add('btagSF', btagSF)
-                weights[region].add('btagSFbc', ones, btagSFbcUp/btagSF, btagSFbcDown/btagSF)
-                weights[region].add('btagSFlight', ones, btagSFlightUp/btagSF, btagSFlightDown/btagSF)
-                # Split for several data-taking periods (see above):
-                #weights[region].add('btagSFbc_correlated', ones, btagSFbc_correlatedUp/btagSF, btagSFbc_correlatedDown/btagSF)
-                #weights[region].add('btagSFbc_uncorrelated', ones, btagSFbc_uncorrelatedUp/btagSF, btagSFbc_uncorrelatedDown/btagSF)
-                #weights[region].add('btagSFlight_correlated', ones, btagSFlight_correlatedUp/btagSF, btagSFlight_correlatedDown/btagSF)
-                #weights[region].add('btagSFlight_uncorrelated', ones, btagSFlight_uncorrelatedUp/btagSF, btagSFlight_uncorrelatedDown/btagSF)
 
             
 
@@ -1064,10 +1036,10 @@ class AnalysisProcessor(processor.ProcessorABC):
                             [selection.all(*regions[0][region]), selection.all(*regions[1][region])],
                             default=False)
             sname = 'nominal' if systematic is None else systematic
-            if systematic in weights[region].variations:
-                weight = weights[region].weight(modifier=systematic)[cut]
+            if systematic in weights.variations:
+                weight = weights.weight(modifier=systematic)[cut]
             else:
-                weight = weights[region].weight()[cut]
+                weight = weights.weight()[cut]
             output['template'].fill(
                   region=region,
                   systematic=sname,
@@ -1150,20 +1122,7 @@ class AnalysisProcessor(processor.ProcessorABC):
                             ntoptaggable=ntoptaggable,
                         )
 
-        if shift_name is None:
-            # The weights of all the regions have the same variations
-            systematics = [None] + list(weights['sr'].variations)
-        else:
-            systematics = [shift_name]
-
-        # In a theory variation genWeight is the varied one, so its sum follows the variation
-        if not isData and self._mode == 'analysis':
-            for systematic in systematics:
-                output['sumw'].fill(
-                    systematic='nominal' if systematic is None else systematic,
-                    weight=ak.sum(events.genWeight)
-                )
-            
+        isFilled = False
         for region in regions[0]:
             if region not in selected_regions: continue
 
@@ -1192,6 +1151,46 @@ class AnalysisProcessor(processor.ProcessorABC):
                 if region.startswith('sr'):
                     fill_btag(region)
                 continue
+
+            ###
+            # Event weights of the region. Every weight is added here.
+            # In data nothing is added: all weights are 1.
+            ###
+
+            weights = Weights(len(events), storeIndividual=True)
+            if not isData:
+                if hasattr(events, "L1PreFiringWeight"):
+                    weights.add('prefiring', events.L1PreFiringWeight.Nom, events.L1PreFiringWeight.Up, events.L1PreFiringWeight.Dn)
+                weights.add('genw', events.genWeight)
+                weights.add('nlo_ewk', nlo_ewk, nlo_ewk_up, nlo_ewk_down)
+                weights.add('pileup', pu)
+                weights.add('trig', trig[region])
+                weights.add('ids', ids[region])
+                weights.add('reco', reco[region])
+                weights.add('isolation', isolation[region])
+                weights.add('btagSF', btagSF)
+                weights.add('btagSFbc', np.ones(len(events), dtype='float'), btagSFbcUp/btagSF, btagSFbcDown/btagSF)
+                weights.add('btagSFlight', np.ones(len(events), dtype='float'), btagSFlightUp/btagSF, btagSFlightDown/btagSF)
+                # Split for several data-taking periods (see the b-tagging weights above):
+                #weights.add('btagSFbc_correlated', np.ones(len(events), dtype='float'), btagSFbc_correlatedUp/btagSF, btagSFbc_correlatedDown/btagSF)
+                #weights.add('btagSFbc_uncorrelated', np.ones(len(events), dtype='float'), btagSFbc_uncorrelatedUp/btagSF, btagSFbc_uncorrelatedDown/btagSF)
+                #weights.add('btagSFlight_correlated', np.ones(len(events), dtype='float'), btagSFlight_correlatedUp/btagSF, btagSFlight_correlatedDown/btagSF)
+                #weights.add('btagSFlight_uncorrelated', np.ones(len(events), dtype='float'), btagSFlight_uncorrelatedUp/btagSF, btagSFlight_uncorrelatedDown/btagSF)
+
+            if shift_name is None:
+                systematics = [None] + list(weights.variations)
+            else:
+                systematics = [shift_name]
+
+            # Sum of generator weights, once per pass (not once per region), for every systematic.
+            # In a theory variation genWeight is the varied one, so its sum follows the variation.
+            if not isData and not isFilled:
+                for systematic in systematics:
+                    output['sumw'].fill(
+                        systematic='nominal' if systematic is None else systematic,
+                        weight=ak.sum(events.genWeight)
+                    )
+                isFilled = True
 
             for systematic in systematics:
                 if isData and systematic is not None:

@@ -23,21 +23,26 @@ class ColumnCache(MutableMapping):
 
         <unique ID of the input file>/<tree>/<first event>-<last event>/<attribute>/<branch and how to read it>
 
-    so the cache is only found again if the chunk size is the same.
+    so the cache is only found again if the chunk size is the same. The first three parts name the
+    chunk.
 
     Events used by the processor
     ----------------------------
-    Until the processor says otherwise, columns are saved with all their events.
-    Once the processor has applied its preselection it calls `select(selected)`, with one boolean
-    per event of the chunk. From then on it promises to use only those events, and the columns
-    read after that point are saved with the values of all other events set to zero, which
-    compresses to almost nothing. The arrays keep their full length, so they stay aligned with
-    every other column.
+    The processor reads what it needs for its preselection, then calls `select(selected, sums)`:
+    one boolean per event of the chunk, and a dictionary of numbers computed from all the events
+    (the sums of generator weights). From then on it promises to use only the selected events.
 
-    The selection is saved next to the columns. A column saved this way is given back only after
-    `select` has been called, and only if every event selected now was also selected when the
-    column was saved. Otherwise it is read again from the NanoAOD file. A tighter preselection
-    therefore keeps using the cache, a looser one refills it, and no result depends on the cache.
+    Nothing is saved before that call. At the call, the selection and the sums are saved, together
+    with the columns read up to then; these, and every column read afterwards, are saved with the
+    values of all other events set to zero, which compresses to almost nothing. The arrays keep
+    their full length, so they stay aligned with every other column.
+
+    In the runs that follow, `preselection(chunk)` gives the selection and the sums back, so that the
+    processor does not compute them again and no column is read for all the events.
+
+    A column is given back only after `select` has been called, and only if every event selected
+    now was also selected when the column was saved. Otherwise it is read again from the NanoAOD
+    file.
 
     Layout on disk
     --------------
@@ -46,25 +51,62 @@ class ColumnCache(MutableMapping):
     Each tar file holds one entry per column: the key is the name, the content is the array in
     numpy format compressed with zstd. Every process writes its own tar file, so no two processes
     write to the same file. Columns touched for the first time in a later run go to a new tar file
-    next to the existing ones. Any of these files can be deleted at any time.
+    next to the existing ones. Any of these files can be deleted at any time, and all of them must
+    be when the preselection of the processor changes.
     """
 
     def __init__(self, folder):
         self.folder = folder
         self.selected = None   # one boolean per event of the chunk, once the processor has called select
         self.in_memory = {}    # key -> array, for the columns already used in this chunk
+        self.before_selection = {}   # key -> array, for the columns read before select was called
         self.whole = {}        # key -> (tar file, position, size) of a column saved with all its events
         self.blanked = {}      # key -> list of (tar file, position, size) of a column saved with only the selected events
         self.selections = {}   # tar file -> (tar file, position, size) of the selection its blanked columns were saved with
+        self.sums = {}         # tar file -> (where its names are, where its values are), for the sums saved with the selection
         self.covers = {}       # tar file -> True if its selection contains every event selected now
         self.listed = set()    # chunks whose tar files have already been listed
         self.readers = {}      # tar file -> open file, for reading
         self.writers = {}      # chunk -> open tar file, for the columns added by this object
         self.selection_saved = set()   # chunks whose tar file already holds the selection
 
-    def select(self, selected):
+    def __deepcopy__(self, memo):
+        # ak.copy copies an array together with everything coffea attaches to it, this cache included.
+        # The copied array keeps using this same cache (its open files cannot be copied).
+        return self
+
+    def preselection(self, chunk):
+        # The selection and the sums an earlier run saved for this chunk, or None.
+        # chunk: <unique ID of the input file>/<tree>/<first event>-<last event>
+        self.list_chunk(chunk)
+        for path in self.sums:
+            # A file cut short while it was written can lack one of the three
+            if None in self.sums[path] or path not in self.selections:
+                continue
+            names = self.read(*self.sums[path][0])
+            values = self.read(*self.sums[path][1])
+            sums = {str(name): float(value) for name, value in zip(names, values)}
+            return self.read(*self.selections[path]), sums
+        return None
+
+    def select(self, selected, sums={}):
         assert self.selected is None, 'The events used by the processor can be declared only once per chunk'
         self.selected = np.asarray(selected, dtype=bool)
+        if not self.before_selection:
+            return
+        # First run on this chunk: the selection and the sums are saved, then the columns read so far
+        chunk = '/'.join(next(iter(self.before_selection)).split('/')[:3])
+        if self.preselection(chunk) is None:
+            files = self.chunk_files(chunk)
+            self.write(files, chunk + '/selection', self.selected)
+            self.write(files, chunk + '/sums/names', np.array(list(sums.keys()), dtype=str))
+            self.write(files, chunk + '/sums/values', np.array(list(sums.values()), dtype=np.float64))
+            self.selection_saved.add(files)
+        for key, array in self.before_selection.items():
+            if key in self.whole or self.find_blanked(key) is not None:
+                continue
+            self.save(key, array)
+        self.before_selection = {}
 
     def chunk_files(self, key):
         file_id, tree, entry_range = key.split('/')[:3]
@@ -95,29 +137,14 @@ class ColumnCache(MutableMapping):
             for name, where in self.saved_columns(path):
                 if name.endswith('/selection'):
                     self.selections[path] = where
+                elif name.endswith('/sums/names'):
+                    self.sums.setdefault(path, [None, None])[0] = where
+                elif name.endswith('/sums/values'):
+                    self.sums.setdefault(path, [None, None])[1] = where
                 elif name.endswith('/selected-events-only'):
                     self.blanked.setdefault(name[:-len('/selected-events-only')], []).append(where)
                 else:
                     self.whole[name] = where
-
-    def columns(self):
-        # What the cache holds, for all files and chunks together, without the part of the key
-        # that identifies the file and the chunk: e.g. 'data/Jet_pt%2C%21load%2C%21content'.
-        #   'all events':      columns saved with all their events at least once
-        #   'selected events': columns only ever saved with the selected events
-        # Used to fill the cache for other files with the same columns (see the processor).
-        all_events = set()
-        selected_events = set()
-        for path in glob.glob(os.path.join(glob.escape(self.folder), '*', '*', '*.tar')):
-            for name, where in self.saved_columns(path):
-                column = name.split('/', 3)[3]
-                if column == 'selection':
-                    continue
-                elif column.endswith('/selected-events-only'):
-                    selected_events.add(column[:-len('/selected-events-only')])
-                else:
-                    all_events.add(column)
-        return {'all events': sorted(all_events), 'selected events': sorted(selected_events - all_events)}
 
     def read(self, path, position, size):
         if path not in self.readers:
@@ -167,13 +194,18 @@ class ColumnCache(MutableMapping):
             # One value per event, e.g. PuppiMET_pt
             selected_values = self.selected
         elif steps[1:] == ['!load', '!content']:
-            # Several values per event, e.g. Jet_pt: the number of values of every event comes
-            # from the offsets of its collection (nJet), which must already have been read.
+            # Several values per event: the number of values of every event comes from offsets, which
+            # must already have been read. For the branch of a collection, e.g. Jet_pt, they are the
+            # ones of the collection (nJet); a branch on its own, e.g. LHEPdfWeight, has its own.
             collection = steps[0].split('_')[0]
-            offsets_key = '/'.join([file_id, tree, entry_range, 'offsets', quote('n' + collection + ',!load,!counts2offsets,!skip,!offsets', safe='')])
-            if offsets_key not in self.in_memory:
+            offsets_of_collection = '/'.join([file_id, tree, entry_range, 'offsets', quote('n' + collection + ',!load,!counts2offsets,!skip,!offsets', safe='')])
+            offsets_of_branch = '/'.join([file_id, tree, entry_range, 'offsets', quote(steps[0] + ',!load,!offsets', safe='')])
+            if offsets_of_collection in self.in_memory:
+                offsets = self.in_memory[offsets_of_collection]
+            elif offsets_of_branch in self.in_memory:
+                offsets = self.in_memory[offsets_of_branch]
+            else:
                 return None
-            offsets = self.in_memory[offsets_key]
             if len(offsets) != len(self.selected) + 1:
                 return None
             selected_values = np.repeat(self.selected, np.diff(offsets))
@@ -207,6 +239,12 @@ class ColumnCache(MutableMapping):
         self.in_memory[key] = array
         if array.dtype == object:
             return
+        if self.selected is None:
+            self.before_selection[key] = array
+            return
+        self.save(key, array)
+
+    def save(self, key, array):
         chunk = self.chunk_files(key)
         blanked = None
         if self.selected is not None:

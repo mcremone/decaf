@@ -71,7 +71,7 @@ class ColumnCache(MutableMapping):
     layout is the same. A storage reached through the network is slow to answer, so it is asked as
     few times as possible: the tar files of a chunk are listed once and each is read whole, in one
     go; the columns added by this object are collected in memory and sent as one new tar file when
-    the object is no longer used, which is when the processor has finished with the chunk.
+    the processor calls `send()`, at the end of the chunk.
     A tar file that cannot be read is ignored (its columns are read from the NanoAOD file), and one
     that cannot be sent is lost for the cache only.
     """
@@ -132,6 +132,9 @@ class ColumnCache(MutableMapping):
                 continue
             self.save(key, array)
         self.before_selection = {}
+        # No event selected: the processor stops here, and nothing else is read for this chunk
+        if not self.selected.any():
+            self.send()
 
     def chunk_files(self, key):
         file_id, tree, entry_range = key.split('/')[:3]
@@ -266,8 +269,8 @@ class ColumnCache(MutableMapping):
         self.to_send = {}
 
     def __del__(self):
-        # Python calls this when the object is no longer used: coffea creates one object per chunk,
-        # and drops it when the processor has finished with the chunk.
+        # Python calls this when the object is no longer used. Whatever the processor has not sent
+        # itself (it stopped before the end of the chunk) is sent now.
         if self.to_send:
             self.send()
 

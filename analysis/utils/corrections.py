@@ -12,7 +12,7 @@ import json
 
 import hist
 
-path = "decaf/analysis/data/" if "srv" in os.getcwd() else "data/"   ### to make it run with coffea4bees
+path = "data/"
 
 ###
 # Central POG corrections (correctionlib JSON) on CVMFS:

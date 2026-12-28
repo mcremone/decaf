@@ -54,3 +54,7 @@ export NUMEXPR_NUM_THREADS=1
 # until Dask pauses them at 80% of their memory limit and the run stalls (670 million events at
 # lxplus: 192 of 200 workers paused at 2.4 of 3 GiB, of which 1.4 GiB was free memory not given back).
 export MALLOC_TRIM_THRESHOLD_=65536
+
+# Time a Dask worker waits for the scheduler to answer its first call (default 30 s). With 200
+# workers starting together at the LPC, 59 gave up at the default and their jobs ended.
+export DASK_DISTRIBUTED__COMM__TIMEOUTS__CONNECT=300s

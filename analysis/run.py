@@ -70,11 +70,11 @@ def run(processor_instance, samplefiles):
         # with ./shell, and must stay alive until the end (use tmux). The workers run the same container,
         # with the Python environment of the decaf folder (.env), which is shipped to them. They see no
         # disk of the login node: the input files and the column cache are reached through xrootd, with
-        # the grid proxy of the home folder. They receive the limits set in env.sh, and send their logs
+        # the grid proxy of the home folder. They receive the settings of env.sh, and send their logs
         # to a folder of the LPC scratch area, where files live three days.
         from dask.distributed import Client
         from lpcjobqueue import LPCCondorCluster
-        limits = ['OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'MKL_NUM_THREADS', 'NUMEXPR_NUM_THREADS', 'MALLOC_TRIM_THRESHOLD_']
+        limits = ['OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'MKL_NUM_THREADS', 'NUMEXPR_NUM_THREADS', 'MALLOC_TRIM_THRESHOLD_', 'DASK_DISTRIBUTED__COMM__TIMEOUTS__CONNECT']
         cluster = LPCCondorCluster(cores=options.cores,
                                    processes=options.processes,
                                    memory=str(options.memory*options.processes)+'GiB',

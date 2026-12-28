@@ -22,6 +22,14 @@ elif [[ $(hostname) == lxplus* ]]; then
     cat $HOME/private/$USER.txt | voms-proxy-init --rfc --voms cms -valid 192:00 -pwstdin
     source /cvmfs/sft.cern.ch/lcg/views/LCG_110/x86_64-el9-gcc13-opt/setup.sh
     export PYTHONUSERBASE=/eos/user/${USER:0:1}/$USER/.local
+elif [[ $(hostname) == cmslpc* ]]; then
+    # At the LPC this file is sourced inside the coffea container, opened from this folder with
+    #     ./shell coffeateam/coffea-almalinux9:2026.7.0-py3.13
+    # (./shell is written by the bootstrap.sh of https://github.com/CoffeaTeam/lpcjobqueue).
+    # The proxy is made before opening the container, with the standard client, and stays in the
+    # home folder, where lpcjobqueue takes it for the workers:
+    #     cat $HOME/private/$USER.txt | voms-proxy-init --rfc --voms cms -valid 192:00 -pwstdin
+    export X509_USER_PROXY=$HOME/x509up_u$(id -u)
 else
     cat $HOME/private/$USER.txt | X509_CERT_DIR=/cvmfs/grid.cern.ch/etc/grid-security/certificates java -XX:+UseSerialGC -Xmx16m -cp "$(ls -1 /cvmfs/grid.cern.ch/alma9-ui-current/var/lib/voms-clients-java/lib/*.jar | tr '\n' ':')" org.italiangrid.voms.clients.VomsProxyInit -voms cms --valid 140:00 --pwstdin
 fi

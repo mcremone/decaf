@@ -64,6 +64,25 @@ def run(processor_instance, samplefiles):
                               job_extra={'MY.JobFlavour': '"'+options.flavour+'"'})
         cluster.scale(options.workers)
         executor = processor.DaskExecutor(client=Client(cluster))
+    elif options.executor == 'lpc':
+        # HTCondor at the LPC, through lpcjobqueue. This script runs inside the coffea container opened
+        # with ./shell, and must stay alive until the end (use tmux). The workers run the same container,
+        # with the Python environment of the decaf folder (.env), which is shipped to them. They see no
+        # disk of the login node: the input files and the column cache are reached through xrootd, with
+        # the grid proxy of the home folder. They receive the limits set in env.sh, and send their logs
+        # to a folder of the LPC scratch area, where files live three days.
+        from dask.distributed import Client
+        from lpcjobqueue import LPCCondorCluster
+        limits = ['OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'MKL_NUM_THREADS', 'NUMEXPR_NUM_THREADS', 'MALLOC_TRIM_THRESHOLD_']
+        cluster = LPCCondorCluster(cores=options.cores,
+                                   memory=str(options.memory)+'GiB',
+                                   disk='2GB',
+                                   death_timeout='3600',
+                                   ship_env=True,
+                                   log_directory='/uscmst1b_scratch/lpc1/3DayLifetime/'+os.environ['USER']+'/decaf_logs',
+                                   job_script_prologue=['export '+limit+'='+os.environ[limit] for limit in limits if limit in os.environ])
+        cluster.scale(options.workers)
+        executor = processor.DaskExecutor(client=Client(cluster))
     else:
         executor = processor.FuturesExecutor(workers=options.workers)
     # Column cache (used by default, unless --nocache): the columns read from the input files are
@@ -118,13 +137,13 @@ if __name__ == '__main__':
     parser.add_option('-p', '--processor', help='processor', dest='processor')
     parser.add_option('-m', '--metadata', help='metadata', dest='metadata')
     parser.add_option('-d', '--dataset', help='dataset', dest='dataset')
-    parser.add_option('-e', '--executor', help="'futures' (default, local processes), 'dask' (the cluster of coffea-casa), 'gateway' (Dask Gateway, Purdue AF) or 'lxplus' (HTCondor at CERN)", dest='executor', default='futures')
+    parser.add_option('-e', '--executor', help="'futures' (default, local processes), 'dask' (the cluster of coffea-casa), 'gateway' (Dask Gateway, Purdue AF), 'lxplus' (HTCondor at CERN) or 'lpc' (HTCondor at the LPC)", dest='executor', default='futures')
     parser.add_option('-n', '--cores', help="With 'gateway' and 'lxplus', when the cluster is created here: cores of each worker (default 1: workers with more cores were measured 3 to 4 times slower for the same total)", dest='cores', type=int, default=1)
-    parser.add_option('-g', '--memory', help="With 'gateway' and 'lxplus', when the cluster is created here: memory of each worker in GiB (default 3; at CERN a job asking for more is charged, and given, one more core every 3 GiB)", dest='memory', type=float, default=3)
+    parser.add_option('-g', '--memory', help="With 'gateway', 'lxplus' and 'lpc', when the cluster is created here: memory of each worker in GiB (default 3; at CERN a job asking for more is charged, and given, one more core every 3 GiB)", dest='memory', type=float, default=3)
     parser.add_option('-f', '--flavour', help="With 'lxplus': HTCondor job flavour, i.e. the longest life of a worker (espresso 20 min, microcentury 1 h, longlunch 2 h, workday 8 h, tomorrow 1 d; default workday)", dest='flavour', default='workday')
     parser.add_option('-o', '--port', help="With 'lxplus': port of the Dask scheduler on this node (default 8786; choose another one if it is taken)", dest='port', type=int, default=8786)
     parser.add_option('-s', '--scheduler', help='Address of the Dask scheduler', dest='scheduler', default='tls://localhost:8786')
-    parser.add_option('-w', '--workers', help="Number of local processes ('futures'), or of workers of the cluster created here ('gateway', 'lxplus')", dest='workers', type=int, default=8)
+    parser.add_option('-w', '--workers', help="Number of local processes ('futures'), or of workers of the cluster created here ('gateway', 'lxplus', 'lpc')", dest='workers', type=int, default=8)
     parser.add_option('-c', '--chunksize', help='Number of events processed at a time (default 100000)', dest='chunksize', type=int, default=100000)
     parser.add_option('-x', '--maxchunks', help='For tests: stop after this number of chunks of each dataset (default: all)', dest='maxchunks', type=int, default=None)
     parser.add_option('-k', '--nocache', help="Do not use the column cache (it is used by default)", action='store_false', dest='cache', default=True)

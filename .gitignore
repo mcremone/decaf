@@ -19,3 +19,10 @@ results
 .pixi
 analysis/logs
 analysis/cache
+shell
+.bashrc
+.cmslpc-local-conf
+.env
+.local
+.ipython
+.jupyter

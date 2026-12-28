@@ -321,7 +321,7 @@ class AnalysisProcessor(processor.ProcessorABC):
                     sumw['pdfUp'] = ak.sum(events.genWeight*(1 + pdfas_unc))
                     sumw['pdfDown'] = ak.sum(events.genWeight*(1 - pdfas_unc))
 
-            # Event selection: certified luminosity sections (data), MET filters, at least one trigger
+            # Event selection: certified luminosity sections (data), MET filters, at least one trigger, jets
             lumimask = np.ones(len(events), dtype='bool')
             if isData:
                 lumimask = ak.to_numpy(AnalysisProcessor.lumiMasks[self._year](events.run, events.luminosityBlock))
@@ -343,7 +343,12 @@ class AnalysisProcessor(processor.ProcessorABC):
                 if not hasattr(events.HLT, path): continue
                 singleelectron_triggers = singleelectron_triggers | ak.to_numpy(events.HLT[path])
 
-            selected = lumimask & met_filters & (met_triggers | singleelectron_triggers)
+            # At least one AK8 jet (boosted category) or at least four AK4 jets (resolved category): every region
+            # asks for one of the two. The numbers of jets stored in the NanoAOD do not depend on the corrections.
+            one_ak8  = ak.to_numpy(ak.num(events.FatJet, axis=1) >= 1)
+            four_ak4 = ak.to_numpy(ak.num(events.Jet, axis=1) >= 4)
+
+            selected = lumimask & met_filters & (met_triggers | singleelectron_triggers) & (one_ak8 | four_ak4)
 
         # Only the selected events are used from here on. The column cache saves the selection and the
         # sums, and every column of the chunk with the selected events only.

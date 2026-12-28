@@ -41,3 +41,8 @@ export OMP_NUM_THREADS=1
 export OPENBLAS_NUM_THREADS=1
 export MKL_NUM_THREADS=1
 export NUMEXPR_NUM_THREADS=1
+
+# Memory that Python has freed goes back to the system. Without this the workers of a long run grow
+# until Dask pauses them at 80% of their memory limit and the run stalls (670 million events at
+# lxplus: 192 of 200 workers paused at 2.4 of 3 GiB, of which 1.4 GiB was free memory not given back).
+export MALLOC_TRIM_THRESHOLD_=65536

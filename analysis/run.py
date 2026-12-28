@@ -53,7 +53,8 @@ def run(processor_instance, samplefiles):
         from dask.distributed import Client
         from dask_lxplus import CernCluster
         cluster = CernCluster(cores=options.cores,
-                              memory=str(options.memory)+'GiB',
+                              processes=options.processes,
+                              memory=str(options.memory*options.processes)+'GiB',
                               disk='2GB',
                               death_timeout='3600',
                               lcg=True,
@@ -75,7 +76,8 @@ def run(processor_instance, samplefiles):
         from lpcjobqueue import LPCCondorCluster
         limits = ['OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'MKL_NUM_THREADS', 'NUMEXPR_NUM_THREADS', 'MALLOC_TRIM_THRESHOLD_']
         cluster = LPCCondorCluster(cores=options.cores,
-                                   memory=str(options.memory)+'GiB',
+                                   processes=options.processes,
+                                   memory=str(options.memory*options.processes)+'GiB',
                                    disk='2GB',
                                    death_timeout='3600',
                                    ship_env=True,
@@ -138,12 +140,13 @@ if __name__ == '__main__':
     parser.add_option('-m', '--metadata', help='metadata', dest='metadata')
     parser.add_option('-d', '--dataset', help='dataset', dest='dataset')
     parser.add_option('-e', '--executor', help="'futures' (default, local processes), 'dask' (the cluster of coffea-casa), 'gateway' (Dask Gateway, Purdue AF), 'lxplus' (HTCondor at CERN) or 'lpc' (HTCondor at the LPC)", dest='executor', default='futures')
-    parser.add_option('-n', '--cores', help="With 'gateway' and 'lxplus', when the cluster is created here: cores of each worker (default 1: workers with more cores were measured 3 to 4 times slower for the same total)", dest='cores', type=int, default=1)
+    parser.add_option('-n', '--cores', help="With 'gateway', 'lxplus' and 'lpc', when the cluster is created here: cores of each worker, or of each job with -j (default 1: workers with more than one core were measured 3 to 4 times slower for the same total)", dest='cores', type=int, default=1)
+    parser.add_option('-j', '--processes', help="With 'lxplus' and 'lpc': number of workers started inside each job (default 1). Each takes one chunk at a time, in its own process, and the cores of the job (-n) are shared among them: -n 8 -j 8 gives eight single-core workers per job, -n 8 -j 1 one worker with eight threads (slow: see env.sh). -w counts jobs, so the workers are -w times -j, and the memory (-g) is for each worker", dest='processes', type=int, default=1)
     parser.add_option('-g', '--memory', help="With 'gateway', 'lxplus' and 'lpc', when the cluster is created here: memory of each worker in GiB (default 3; at CERN a job asking for more is charged, and given, one more core every 3 GiB)", dest='memory', type=float, default=3)
     parser.add_option('-f', '--flavour', help="With 'lxplus': HTCondor job flavour, i.e. the longest life of a worker (espresso 20 min, microcentury 1 h, longlunch 2 h, workday 8 h, tomorrow 1 d; default workday)", dest='flavour', default='workday')
     parser.add_option('-o', '--port', help="With 'lxplus': port of the Dask scheduler on this node (default 8786; choose another one if it is taken)", dest='port', type=int, default=8786)
     parser.add_option('-s', '--scheduler', help='Address of the Dask scheduler', dest='scheduler', default='tls://localhost:8786')
-    parser.add_option('-w', '--workers', help="Number of local processes ('futures'), or of workers of the cluster created here ('gateway', 'lxplus', 'lpc')", dest='workers', type=int, default=8)
+    parser.add_option('-w', '--workers', help="Number of local processes ('futures'), or of workers of the cluster created here ('gateway', 'lxplus', 'lpc'); with -j, number of jobs", dest='workers', type=int, default=8)
     parser.add_option('-c', '--chunksize', help='Number of events processed at a time (default 100000)', dest='chunksize', type=int, default=100000)
     parser.add_option('-x', '--maxchunks', help='For tests: stop after this number of chunks of each dataset (default: all)', dest='maxchunks', type=int, default=None)
     parser.add_option('-k', '--nocache', help="Do not use the column cache (it is used by default)", action='store_false', dest='cache', default=True)

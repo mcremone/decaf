@@ -141,5 +141,5 @@ common['passJetVetoMap'] = passJetVetoMap
 common['passPileupJetID'] = passPileupJetID
 common['btagWPs'] = btagWPs
 common['toptagWPs'] = toptagWPs
-path = "decaf/analysis/data/" if "srv" in os.getcwd() else "data/"   ### to make it run with coffea4bees
+path = "data/"
 save(common, f'{path}/common.coffea')

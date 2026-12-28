@@ -232,5 +232,5 @@ ids["isLoosePhoton"] = isLoosePhoton
 ids["isGoodAK4"] = isGoodAK4
 ids["isGoodAK8"] = isGoodAK8
 ids["passJetID"] = passJetID
-path = "decaf/analysis/data/" if "srv" in os.getcwd() else "data/"   ### to make it run with coffea4bees
+path = "data/"
 save(ids, f"{path}/ids.coffea")

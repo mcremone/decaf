@@ -67,14 +67,15 @@ def run(processor_instance, samplefiles):
     else:
         executor = processor.FuturesExecutor(workers=options.workers)
     # Column cache (used by default, unless --nocache): the columns read from the input files are
-    # kept, with fast compression, in <cache folder>/<name> and reused by the runs that follow.
+    # kept, with fast compression, in <cache folder>/<name> and reused by the runs that follow,
+    # together with the preselection of the processor and its sums of generator weights.
     # The cache folder is analysis/cache unless given with --cachefolder. <name> is the name of the
     # processor without the prefix of its mode (as the folder in hists/ of analysis mode, e.g.
-    # monowprime2024): the three modes share one cache. It is only found again with the same
+    # monowprime2024): the two modes share one cache. It is only found again with the same
     # chunk size.
     cachestrategy = None
     if options.cache:
-        cache = os.path.abspath(options.cachefolder)+'/'+options.processor.removeprefix('btag_').removeprefix('cache_')
+        cache = os.path.abspath(options.cachefolder)+'/'+options.processor.removeprefix('btag_')
         # coffea asks for a new cache object for every chunk. The workers of the Dask cluster do
         # not have this repository, so the object is pickled together with its class, and every
         # chunk unpickles its own copy.

@@ -2,6 +2,7 @@ import glob
 import io
 import os
 import tarfile
+import time
 import uuid
 from collections.abc import MutableMapping
 from urllib.parse import quote, unquote
@@ -53,6 +54,8 @@ class ColumnCache(MutableMapping):
     write to the same file. Columns touched for the first time in a later run go to a new tar file
     next to the existing ones. Any of these files can be deleted at any time, and all of them must
     be when the preselection of the processor changes.
+
+    If a tar file cannot be written, the chunk is processed all the same and is simply not saved.
     """
 
     def __init__(self, folder):
@@ -69,6 +72,7 @@ class ColumnCache(MutableMapping):
         self.readers = {}      # tar file -> open file, for reading
         self.writers = {}      # chunk -> open tar file, for the columns added by this object
         self.selection_saved = set()   # chunks whose tar file already holds the selection
+        self.not_saved = set()   # chunks that could not be written: their columns are not saved in this run
 
     def __deepcopy__(self, memo):
         # ak.copy copies an array together with everything coffea attaches to it, this cache included.
@@ -154,16 +158,36 @@ class ColumnCache(MutableMapping):
         return np.load(io.BytesIO(zstandard.ZstdDecompressor().decompress(compressed)), allow_pickle=False)
 
     def write(self, chunk, name, array):
-        if chunk not in self.writers:
-            os.makedirs(os.path.dirname(chunk), exist_ok=True)
-            self.writers[chunk] = tarfile.open(chunk + '.' + uuid.uuid4().hex + '.tar', 'w')
-        uncompressed = io.BytesIO()
-        np.save(uncompressed, array, allow_pickle=False)
-        compressed = zstandard.ZstdCompressor(level=3).compress(uncompressed.getvalue())
-        column = tarfile.TarInfo(name=name)
-        column.size = len(compressed)
-        self.writers[chunk].addfile(column, io.BytesIO(compressed))
-        self.writers[chunk].fileobj.flush()
+        # A column that cannot be saved is lost for the cache only: the processor goes on with the array
+        # it has, and the next run reads the column again from the NanoAOD file. The error must not
+        # leave this function, or coffea takes the input file for a bad one and skips the chunk.
+        if chunk in self.not_saved:
+            return
+        try:
+            if chunk not in self.writers:
+                self.writers[chunk] = self.new_tar_file(chunk)
+            uncompressed = io.BytesIO()
+            np.save(uncompressed, array, allow_pickle=False)
+            compressed = zstandard.ZstdCompressor(level=3).compress(uncompressed.getvalue())
+            column = tarfile.TarInfo(name=name)
+            column.size = len(compressed)
+            self.writers[chunk].addfile(column, io.BytesIO(compressed))
+            self.writers[chunk].fileobj.flush()
+        except OSError as error:
+            print('Column cache: cannot write the columns of', chunk, '(' + repr(error) + '). This chunk is not saved.', flush=True)
+            self.not_saved.add(chunk)
+
+    def new_tar_file(self, chunk):
+        # On a shared file system a folder that this or another process has just created can take a
+        # moment to appear: five attempts, one second apart.
+        for attempt in range(5):
+            try:
+                os.makedirs(os.path.dirname(chunk), exist_ok=True)
+                return tarfile.open(chunk + '.' + uuid.uuid4().hex + '.tar', 'w')
+            except FileNotFoundError:
+                if attempt == 4:
+                    raise
+                time.sleep(1)
 
     def find_blanked(self, key):
         # A column saved with only the selected events can be used if the processor has declared

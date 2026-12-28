@@ -78,6 +78,11 @@ class ColumnCache(MutableMapping):
             self.save(key, array)
         self.deferred = {}
 
+    def __deepcopy__(self, memo):
+        # ak.copy copies an array together with everything coffea attaches to it, this cache included.
+        # The copied array keeps using this same cache (its open files cannot be copied).
+        return self
+
     def chunk_files(self, key):
         file_id, tree, entry_range = key.split('/')[:3]
         return os.path.join(self.folder, file_id[:2], file_id, entry_range)

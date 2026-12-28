@@ -54,26 +54,26 @@ class AnalysisProcessor(processor.ProcessorABC):
                 ]
     }
 
-    def __init__(self, year, xsec, corrections, ids, common, mode='analysis', name='', columns=None):
+    def __init__(self, year, xsec, corrections, ids, common, mode='analysis', name=''):
 
         # name: the name given to the processors (option -n). In analysis mode, the output of the
         # run in btag mode is read from hists/btag_monowprime<name>/.
 
-        # mode 'analysis': templates and control histograms, with the b-tagging event weight.
+        # The three modes, in the order they are run:
+        # mode 'cache':    to be run once, first. For every chunk of events it computes the sums of
+        #                  generator weights, which need all the events, and reads the columns the other
+        #                  two modes use, so that the column cache (run.py, cache/monowprime<name>) holds
+        #                  them for the selected events. For that, the code of the other two modes is run
+        #                  on the first selected events of the chunk only, and its histograms are dropped.
         # mode 'btag':     b-tagging efficiency maps only (simulation, nominal collections, no event
         #                  weights), filled in the phase space of the signal regions without their
-        #                  b-tag requirements. To be run once, before analysis mode, which reads
+        #                  b-tag requirements. To be run before analysis mode, which reads
         #                  the maps back through BTagCorrector (BTV: efficiencies must be derived in the
         #                  phase space of the analysis and per group of processes; here per dataset).
-        # mode 'cache':    nothing is processed. The preselection is applied and the columns listed in
-        #                  the columns argument are read, so that they are saved in the column cache
-        #                  (<cache folder>/monowprime<name>) for the runs that follow. The list is what the cache holds
-        #                  after the processor has been run on a few files (ColumnCache.columns, see
-        #                  the end of this file).
+        # mode 'analysis': templates and control histograms, with the b-tagging event weight.
         if mode not in ('analysis', 'btag', 'cache'):
             raise ValueError(f"Unknown mode '{mode}': use 'analysis', 'btag' or 'cache'")
         self._mode = mode
-        self._columns = columns
         self._year = year
         self._lumi = 1000.*float(AnalysisProcessor.lumis[year])
         self._xsec = xsec
@@ -144,6 +144,26 @@ class AnalysisProcessor(processor.ProcessorABC):
                 dataset = os.path.basename(filename).replace('.coffea', '')
                 self._btagmaps[dataset] = load(filename)['maps']
 
+        # 'cache' mode runs the code of analysis mode before any efficiency map exists. Placeholder
+        # maps (efficiency 0.5 for every jet), in the format of the real ones (see postprocess), let the
+        # b-tagging weight read its columns; the weight itself is dropped with the histograms.
+        if self._mode == 'cache':
+            placeholder = {}
+            for category in ['resolved', 'boosted']:
+                placeholder[category] = [{
+                    "version": 1,
+                    "name": category,
+                    "inputs": [
+                        {"name": "wp", "type": "string"},
+                        {"name": "flav", "type": "int"},
+                        {"name": "abseta", "type": "real"},
+                        {"name": "pt", "type": "real"},
+                    ],
+                    "output": {"name": "efficiency", "type": "real"},
+                    "data": 0.5,
+                }]
+            self._btagmaps = {dataset: placeholder for dataset in xsec}
+
         self.make_btag_output = lambda: {
             'btageff': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
@@ -160,12 +180,17 @@ class AnalysisProcessor(processor.ProcessorABC):
         # Categories: the axis 'ntoptaggable' of the histograms is the number of top-taggable AK8 jets.
         # 0: resolved, 1: boosted, as the index of the region definitions (regions[0], regions[1]).
         # Events with two or more are in neither category and are not filled.
-        self.make_output = lambda: {
-            # Sum of generator weights, for each systematic filled in 'template'
+        # 'cache' mode: the sum of generator weights over all the events, the nominal one and the one
+        # of each theory variation (the systematics of 'template' that change the generator weights).
+        # macros/scale.py normalises the histograms of analysis mode with it.
+        self.make_cache_output = lambda: {
             'sumw': hist.Hist(
                 hist.axis.StrCategory([], name='systematic', growth=True),
                 storage=hist.storage.Double(),
             ),
+        }
+
+        self.make_output = lambda: {
             'template': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.StrCategory([], name='systematic', growth=True),
@@ -267,15 +292,16 @@ class AnalysisProcessor(processor.ProcessorABC):
             ),
     }
 
-    def process(self, events):
-        isData = not hasattr(events, "genWeight")
+    def preprocess(self, events):
 
         ###
         # Event selection applied first, before the corrections and the passes over the variations, which
         # are the expensive part: certified luminosity sections (data), MET filters, and at least one of the
-        # triggers. Every region requires them, so nothing is lost. The three are only computed here: the
-        # events are dropped after the sum of generator weights below, which needs all of them.
+        # triggers. Every region requires them, so nothing is lost. Returned: one boolean per event for the
+        # selection, and one for each of the two groups of triggers, which the regions ask for separately.
         ###
+
+        isData = not hasattr(events, "genWeight")
 
         lumimask = np.ones(len(events), dtype='bool')
         if isData:
@@ -300,49 +326,23 @@ class AnalysisProcessor(processor.ProcessorABC):
 
         selected = lumimask & met_filters & (met_triggers | singleelectron_triggers)
 
+        return selected, met_triggers, singleelectron_triggers
+
+    def process(self, events):
+        isData = not hasattr(events, "genWeight")
+
+        selected, met_triggers, singleelectron_triggers = self.preprocess(events)
+
         # The column cache of this chunk, or None when run.py is told not to use it (--nocache)
         column_cache = events.attrs['@events_factory'].buffer_cache
 
-        ###
-        # Filling the column cache only: the columns are read one by one and nothing else is done.
-        # First the ones needed for all events, then the preselection is declared, then the ones needed
-        # for the selected events only, which the cache saves with those events only.
-        # A column is identified by <file and chunk>/<column>; coffea's reader gives it from that key.
-        ###
-
+        # Empty histograms of the output
         if self._mode == 'cache':
-            assert column_cache is not None, 'This processor only fills the column cache: run.py --nocache makes no sense with it'
-            reader = events.attrs['@events_factory']._mapping
-            chunk = events.attrs['@events_factory']._partition_key
-
-            for column in self._columns['all events']:
-                if chunk+'/'+column in column_cache: continue
-                try:
-                    reader[chunk+'/'+column]()
-                except KeyError:
-                    # Not in this file, e.g. the generator columns in data
-                    continue
-
-            column_cache.select(selected)
-
-            for column in self._columns['selected events']:
-                if chunk+'/'+column in column_cache: continue
-                try:
-                    reader[chunk+'/'+column]()
-                except KeyError:
-                    continue
-
-            return {'events': len(events), 'selected': int(np.sum(selected))}
-
-        # Empty histograms of the output; the sum of generator weights is filled below
-        if self._mode == 'btag':
+            output = self.make_cache_output()
+        elif self._mode == 'btag':
             output = self.make_btag_output()
         else:
             output = self.make_output()
-
-        # One entry for each pass over the events: the collections that replace the nominal ones, and the
-        # name of the variation. The first is the nominal pass, with nothing replaced.
-        shifts = [({}, None)]
 
         ###
         # Theory variations, in simulation only (data has no genWeight).
@@ -366,58 +366,89 @@ class AnalysisProcessor(processor.ProcessorABC):
         # 101 and 102 (arXiv:1510.03865 uses 0.1165 and 0.1195; Eqs. (29)-(30) rescale for other values).
         ###
 
-        # Sum of generator weights over all the events of the chunk, before the selection: the nominal one and
-        # the one of each theory variation, which changes the generator weights. It normalises the histograms
-        # to cross section and luminosity (macros/scale.py). For each theory variation, the pass over the
-        # events gets the varied generator weights of the selected events.
-        if not isData and self._mode == 'analysis':
+        # 'cache' mode, simulation: sum of generator weights over all the events of the chunk, before the
+        # selection: the nominal one and the one of each theory variation, which changes the generator
+        # weights. It normalises the histograms to cross section and luminosity (macros/scale.py).
+        # The weights of all the events are needed only here: the column cache is told to wait for the
+        # selection and to save them, like every column read after it, with the selected events only.
+        if self._mode == 'cache' and not isData:
+            assert column_cache is not None, 'This processor fills the column cache: run.py --nocache makes no sense with it'
+            column_cache.defer = True
+
             output['sumw'].fill(systematic='nominal', weight=ak.sum(events.genWeight))
-            
-            # Factor of each theory variation with respect to the nominal generator weight, for each event
-            if self._systematics:
-            
-                # Renormalisation and factorisation scales: envelope of the seven-point variation.
-                # LHEScaleWeight (muR, muF): [0] (0.5, 0.5), [1] (0.5, 1), [3] (1, 0.5), [4] (1, 1), [5] (1, 2), [7] (2, 1), [8] (2, 2)
-                if hasattr(events, 'LHEScaleWeight') and ak.all(ak.num(events.LHEScaleWeight, axis=1) == 9):
-                    seven_points = events.LHEScaleWeight[:, [0, 1, 3, 4, 5, 7, 8]]
-                    output['sumw'].fill(systematic='scaleUp', weight=ak.sum(events.genWeight*ak.max(seven_points, axis=1)))
-                    shifts.append(({"genWeight": (events.genWeight*ak.max(seven_points, axis=1))[selected]}, "scaleUp"))
-                    output['sumw'].fill(systematic='scaleDown', weight=ak.sum(events.genWeight*ak.min(seven_points, axis=1)))
-                    shifts.append(({"genWeight": (events.genWeight*ak.min(seven_points, axis=1))[selected]}, "scaleDown"))
-    
-                # Parton shower. PSWeight: [0] ISR up, [1] FSR up, [2] ISR down, [3] FSR down
-                if hasattr(events, 'PSWeight') and ak.all(ak.num(events.PSWeight, axis=1) == 4):
-                    output['sumw'].fill(systematic='ISRUp', weight=ak.sum(events.genWeight*events.PSWeight[:, 0]))
-                    shifts.append(({"genWeight": (events.genWeight*events.PSWeight[:, 0])[selected]}, "ISRUp"))
-                    output['sumw'].fill(systematic='ISRDown', weight=ak.sum(events.genWeight*events.PSWeight[:, 2]))
-                    shifts.append(({"genWeight": (events.genWeight*events.PSWeight[:, 2])[selected]}, "ISRDown"))
-                    output['sumw'].fill(systematic='FSRUp', weight=ak.sum(events.genWeight*events.PSWeight[:, 1]))
-                    shifts.append(({"genWeight": (events.genWeight*events.PSWeight[:, 1])[selected]}, "FSRUp"))
-                    output['sumw'].fill(systematic='FSRDown', weight=ak.sum(events.genWeight*events.PSWeight[:, 3]))
-                    shifts.append(({"genWeight": (events.genWeight*events.PSWeight[:, 3])[selected]}, "FSRDown"))
-    
-                # Parton distribution functions and alpha_S, combined in quadrature for each event.
-                # LHEPdfWeight: [1]-[100] Hessian members, [101] and [102] the two alpha_S variations
-                if hasattr(events, 'LHEPdfWeight') and ak.all(ak.num(events.LHEPdfWeight, axis=1) == 103):
-                    pdf_members = events.LHEPdfWeight[:, 1:101]
-                    pdf_unc     = np.sqrt(ak.sum((pdf_members - 1)**2, axis=1))
-                    alphas_unc  = abs(events.LHEPdfWeight[:, 102] - events.LHEPdfWeight[:, 101])/2
-                    pdfas_unc   = np.sqrt(pdf_unc**2 + alphas_unc**2)
-                    output['sumw'].fill(systematic='pdfUp', weight=ak.sum(events.genWeight*(1 + pdfas_unc)))
-                    shifts.append(({"genWeight": (events.genWeight*(1 + pdfas_unc))[selected]}, "pdfUp"))
-                    output['sumw'].fill(systematic='pdfDown', weight=ak.sum(events.genWeight*(1 - pdfas_unc)))
-                    shifts.append(({"genWeight": (events.genWeight*(1 - pdfas_unc))[selected]}, "pdfDown"))
+
+            # Renormalisation and factorisation scales: envelope of the seven-point variation.
+            # LHEScaleWeight (muR, muF): [0] (0.5, 0.5), [1] (0.5, 1), [3] (1, 0.5), [4] (1, 1), [5] (1, 2), [7] (2, 1), [8] (2, 2)
+            if hasattr(events, 'LHEScaleWeight') and ak.all(ak.num(events.LHEScaleWeight, axis=1) == 9):
+                seven_points = events.LHEScaleWeight[:, [0, 1, 3, 4, 5, 7, 8]]
+                output['sumw'].fill(systematic='scaleUp', weight=ak.sum(events.genWeight*ak.max(seven_points, axis=1)))
+                output['sumw'].fill(systematic='scaleDown', weight=ak.sum(events.genWeight*ak.min(seven_points, axis=1)))
+
+            # Parton shower. PSWeight: [0] ISR up, [1] FSR up, [2] ISR down, [3] FSR down
+            if hasattr(events, 'PSWeight') and ak.all(ak.num(events.PSWeight, axis=1) == 4):
+                output['sumw'].fill(systematic='ISRUp', weight=ak.sum(events.genWeight*events.PSWeight[:, 0]))
+                output['sumw'].fill(systematic='ISRDown', weight=ak.sum(events.genWeight*events.PSWeight[:, 2]))
+                output['sumw'].fill(systematic='FSRUp', weight=ak.sum(events.genWeight*events.PSWeight[:, 1]))
+                output['sumw'].fill(systematic='FSRDown', weight=ak.sum(events.genWeight*events.PSWeight[:, 3]))
+
+            # Parton distribution functions and alpha_S, combined in quadrature for each event.
+            # LHEPdfWeight: [1]-[100] Hessian members, [101] and [102] the two alpha_S variations
+            if hasattr(events, 'LHEPdfWeight') and ak.all(ak.num(events.LHEPdfWeight, axis=1) == 103):
+                pdf_members = events.LHEPdfWeight[:, 1:101]
+                pdf_unc     = np.sqrt(ak.sum((pdf_members - 1)**2, axis=1))
+                alphas_unc  = abs(events.LHEPdfWeight[:, 102] - events.LHEPdfWeight[:, 101])/2
+                pdfas_unc   = np.sqrt(pdf_unc**2 + alphas_unc**2)
+                output['sumw'].fill(systematic='pdfUp', weight=ak.sum(events.genWeight*(1 + pdfas_unc)))
+                output['sumw'].fill(systematic='pdfDown', weight=ak.sum(events.genWeight*(1 - pdfas_unc)))
+
+            column_cache.defer = False
 
         # Only the selected events are used from here on: the column cache saves the columns read
         # after this point with those events only.
         if column_cache is not None:
             column_cache.select(selected)
 
+        # 'cache' mode: what follows only has to read the columns, and is run on the first 100 selected
+        # events. Reading a column for any event reads it for the whole chunk, and the cache saves it
+        # for all the selected events.
+        if self._mode == 'cache':
+            selected = selected & (np.cumsum(selected) <= 100)
+
         events = events[selected]
 
-        # Chunks in which no event is selected: the sum of generator weights is still returned
+        # Chunks in which no event is selected
         if len(events) == 0:
             return output
+
+        # One entry for each pass over the events: the collections that replace the nominal ones, and the
+        # name of the variation. The first is the nominal pass, with nothing replaced.
+        shifts = [({}, None)]
+
+        # Theory variations (see above): for each one, the pass over the events gets the generator
+        # weights of the selected events multiplied by the factor of the variation.
+        if self._systematics and not isData and self._mode == 'analysis':
+
+            # Renormalisation and factorisation scales: envelope of the seven-point variation
+            if hasattr(events, 'LHEScaleWeight') and ak.all(ak.num(events.LHEScaleWeight, axis=1) == 9):
+                seven_points = events.LHEScaleWeight[:, [0, 1, 3, 4, 5, 7, 8]]
+                shifts.append(({"genWeight": events.genWeight*ak.max(seven_points, axis=1)}, "scaleUp"))
+                shifts.append(({"genWeight": events.genWeight*ak.min(seven_points, axis=1)}, "scaleDown"))
+
+            # Parton shower
+            if hasattr(events, 'PSWeight') and ak.all(ak.num(events.PSWeight, axis=1) == 4):
+                shifts.append(({"genWeight": events.genWeight*events.PSWeight[:, 0]}, "ISRUp"))
+                shifts.append(({"genWeight": events.genWeight*events.PSWeight[:, 2]}, "ISRDown"))
+                shifts.append(({"genWeight": events.genWeight*events.PSWeight[:, 1]}, "FSRUp"))
+                shifts.append(({"genWeight": events.genWeight*events.PSWeight[:, 3]}, "FSRDown"))
+
+            # Parton distribution functions and alpha_S
+            if hasattr(events, 'LHEPdfWeight') and ak.all(ak.num(events.LHEPdfWeight, axis=1) == 103):
+                pdf_members = events.LHEPdfWeight[:, 1:101]
+                pdf_unc     = np.sqrt(ak.sum((pdf_members - 1)**2, axis=1))
+                alphas_unc  = abs(events.LHEPdfWeight[:, 102] - events.LHEPdfWeight[:, 101])/2
+                pdfas_unc   = np.sqrt(pdf_unc**2 + alphas_unc**2)
+                shifts.append(({"genWeight": events.genWeight*(1 + pdfas_unc)}, "pdfUp"))
+                shifts.append(({"genWeight": events.genWeight*(1 - pdfas_unc)}, "pdfDown"))
 
         ###
         # Jet energy corrections, with the factories built in corrections.py (coffea's CorrectedJetsFactory
@@ -543,11 +574,20 @@ class AnalysisProcessor(processor.ProcessorABC):
                 muons = ak.with_field(muons, MuonScaRe.pt_resol_var(pt_scaled, pt_smeared, muons.eta, 'dn', muon_cset, nested=True), 'pt')
                 shifts.append(({**nominal, "Muon": muons}, 'muon_resolutionDown'))
 
-        # Each pass: the nominal collections, with the ones of the variation in their place.
-        # Their histograms are added to the output, which holds the sum of generator weights.
-        return processor.accumulate([output] + [self.process_shift(update(events, {**nominal, **collections}), name) for collections, name in shifts])
+        # 'cache' mode: the nominal pass of the other two modes, for the columns they read. Their
+        # histograms are dropped: the output is the sum of generator weights.
+        if self._mode == 'cache':
+            self.process_shift(update(events, nominal), None, 'btag')
+            self.process_shift(update(events, nominal), None, 'analysis')
+            return output
 
-    def process_shift(self, events, shift_name):
+        # Each pass: the nominal collections, with the ones of the variation in their place.
+        # Their histograms are added to the output.
+        return processor.accumulate([output] + [self.process_shift(update(events, {**nominal, **collections}), name, self._mode) for collections, name in shifts])
+
+    def process_shift(self, events, shift_name, mode):
+
+        # mode: 'btag' or 'analysis', the mode of the processor, or each of the two in turn in 'cache' mode
 
         dataset = events.metadata['dataset']
 
@@ -559,7 +599,7 @@ class AnalysisProcessor(processor.ProcessorABC):
 
         isData = not hasattr(events, "genWeight")
         selection = PackedSelection(dtype="uint64")
-        if self._mode == 'btag':
+        if mode == 'btag':
             output = self.make_btag_output()
         else:
             output = self.make_output()
@@ -908,7 +948,7 @@ class AnalysisProcessor(processor.ProcessorABC):
         # added in one place, in the loop over the regions below.
 
         # No event weight is computed in 'btag' mode: the efficiency maps are filled unweighted (BTV)
-        if not isData and self._mode == 'analysis':
+        if not isData and mode == 'analysis':
             
             gen = events.GenPart
 
@@ -1227,7 +1267,7 @@ class AnalysisProcessor(processor.ProcessorABC):
                 for category in regions:
                     category[region].append('mT_'+region)
 
-            if self._mode == 'btag':
+            if mode == 'btag':
                 # Signal regions only: the control region requirements do not change the jet kinematics
                 if region.startswith('sr'):
                     fill_btag(region)
@@ -1268,7 +1308,7 @@ class AnalysisProcessor(processor.ProcessorABC):
                     continue
                 fill(region, systematic)
 
-        if self._mode == 'btag':
+        if mode == 'btag':
             # Jet counts: no normalisation to cross section and luminosity
             return output
 
@@ -1277,8 +1317,6 @@ class AnalysisProcessor(processor.ProcessorABC):
             scale = self._lumi*self._xsec[dataset]
 
         for key in output:
-            if key == 'sumw':
-                continue
             output[key] *= scale
                 
         return output
@@ -1338,8 +1376,7 @@ if __name__ == '__main__':
     parser.add_option('-y', '--year', help='year', dest='year')
     parser.add_option('-m', '--metadata', help='metadata', dest='metadata')
     parser.add_option('-n', '--name', help='name', dest='name')
-    parser.add_option('-o', '--mode', help="'analysis' (default), 'btag' (b-tagging efficiency maps) or 'cache' (only fill the column cache, <cache folder>/monowprime<name>, with the columns it already holds after a run on a few files)", dest='mode', default='analysis')
-    parser.add_option('-c', '--cachefolder', help="with --mode cache: folder of the column caches (default: cache, i.e. analysis/cache), as given to run.py", dest='cachefolder', default='cache')
+    parser.add_option('-o', '--mode', help="'cache' (to be run first: fills the column cache and computes the sums of generator weights), 'btag' (b-tagging efficiency maps) or 'analysis' (default)", dest='mode', default='analysis')
     (options, args) = parser.parse_args()
 
 
@@ -1352,20 +1389,7 @@ if __name__ == '__main__':
     common      = load('data/common.coffea')
     name        = 'monowprime'+options.name
     if options.mode == 'btag': name = 'btag_'+name
-
-    # Filling the column cache only: the list of columns is taken from the cache itself,
-    # <cache folder>/<name>,
-    # which already holds what the processor reads once it has been run on a few files in the
-    # other modes. The corrections are not needed.
-    columns = None
-    if options.mode == 'cache':
-        from libs.columncache import ColumnCache
-        columns = ColumnCache(options.cachefolder+'/'+name).columns()
-        if not columns['all events'] and not columns['selected events']:
-            sys.exit('No columns found in '+options.cachefolder+'/'+name+': run the processor in btag or analysis mode on one file first')
-        print(len(columns['all events']), 'columns to read for all events,', len(columns['selected events']), 'for the selected events')
-        corrections = {}
-        name = 'cache_'+name
+    if options.mode == 'cache': name = 'cache_'+name
 
     processor_instance=AnalysisProcessor(year=options.year,
                                          xsec=xsec,
@@ -1373,7 +1397,6 @@ if __name__ == '__main__':
                                          ids=ids,
                                          common=common,
                                          mode=options.mode,
-                                         name=options.name,
-                                         columns=columns)
+                                         name=options.name)
 
     save(processor_instance, 'data/'+name+'.processor')

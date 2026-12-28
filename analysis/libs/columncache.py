@@ -34,6 +34,10 @@ class ColumnCache(MutableMapping):
     compresses to almost nothing. The arrays keep their full length, so they stay aligned with
     every other column.
 
+    A processor that needs some columns for all the events once, and afterwards only for the selected
+    ones, sets `defer = True` before reading them and `defer = False` after: those columns are saved
+    when `select` is called, with the selected events only.
+
     The selection is saved next to the columns. A column saved this way is given back only after
     `select` has been called, and only if every event selected now was also selected when the
     column was saved. Otherwise it is read again from the NanoAOD file. A tighter preselection
@@ -61,10 +65,18 @@ class ColumnCache(MutableMapping):
         self.readers = {}      # tar file -> open file, for reading
         self.writers = {}      # chunk -> open tar file, for the columns added by this object
         self.selection_saved = set()   # chunks whose tar file already holds the selection
+        self.defer = False     # True: the columns read now are saved when select is called (see above)
+        self.deferred = {}     # key -> array, for the columns waiting for select
 
     def select(self, selected):
         assert self.selected is None, 'The events used by the processor can be declared only once per chunk'
         self.selected = np.asarray(selected, dtype=bool)
+        for key, array in self.deferred.items():
+            # Already saved by an earlier run
+            if key in self.whole or self.find_blanked(key) is not None:
+                continue
+            self.save(key, array)
+        self.deferred = {}
 
     def chunk_files(self, key):
         file_id, tree, entry_range = key.split('/')[:3]
@@ -99,25 +111,6 @@ class ColumnCache(MutableMapping):
                     self.blanked.setdefault(name[:-len('/selected-events-only')], []).append(where)
                 else:
                     self.whole[name] = where
-
-    def columns(self):
-        # What the cache holds, for all files and chunks together, without the part of the key
-        # that identifies the file and the chunk: e.g. 'data/Jet_pt%2C%21load%2C%21content'.
-        #   'all events':      columns saved with all their events at least once
-        #   'selected events': columns only ever saved with the selected events
-        # Used to fill the cache for other files with the same columns (see the processor).
-        all_events = set()
-        selected_events = set()
-        for path in glob.glob(os.path.join(glob.escape(self.folder), '*', '*', '*.tar')):
-            for name, where in self.saved_columns(path):
-                column = name.split('/', 3)[3]
-                if column == 'selection':
-                    continue
-                elif column.endswith('/selected-events-only'):
-                    selected_events.add(column[:-len('/selected-events-only')])
-                else:
-                    all_events.add(column)
-        return {'all events': sorted(all_events), 'selected events': sorted(selected_events - all_events)}
 
     def read(self, path, position, size):
         if path not in self.readers:
@@ -207,6 +200,12 @@ class ColumnCache(MutableMapping):
         self.in_memory[key] = array
         if array.dtype == object:
             return
+        if self.defer and self.selected is None:
+            self.deferred[key] = array
+            return
+        self.save(key, array)
+
+    def save(self, key, array):
         chunk = self.chunk_files(key)
         blanked = None
         if self.selected is not None:

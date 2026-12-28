@@ -15,7 +15,11 @@ def scale(folder):
     # each holding the histograms of the dataset. Arranged here as hists[variable][dataset].
     ###
 
-    hists = {}
+    # The sums of generator weights come from the output of the processor in 'cache' mode, which is
+    # the one reading all the events: hists/cache_<processor>/<dataset>.coffea.
+    sumw_folder = os.path.dirname(folder)+'/cache_'+os.path.basename(folder)
+
+    hists = {'sumw': {}}
     for filename in sorted(os.listdir(folder)):
         if not filename.endswith('.coffea'): continue
         dataset = filename.replace('.coffea', '')
@@ -24,6 +28,7 @@ def scale(folder):
         for key in hin.keys():
             if key not in hists: hists[key] = {}
             hists[key][dataset] = hin[key]
+        hists['sumw'][dataset] = load(sumw_folder+'/'+filename)['sumw']
 
     ###
     # Rescaling MC histograms by the sum of generator weights (the processor has already applied

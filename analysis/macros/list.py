@@ -28,7 +28,7 @@ parser.add_option('-m', '--metadata', help='name of the output: metadata/<name>.
 parser.add_option('-c', '--custom', action='store_true', dest='custom', help='custom samples, listed from the folders in this script instead of the dataset catalogue')
 parser.add_option('-k', '--skip', help='with --custom: text file with files to leave out, one per line', dest='skip')
 parser.add_option('-r', '--remove', action='store_true', dest='remove', help='with --custom: open every file and leave out the ones that cannot be opened; they are listed in data/removed_files.txt')
-parser.add_option('-t', '--transfer', help='site the files are read from: T2_CH_CERN (default), T2_US_Nebraska (coffea-casa) or T2_US_Purdue. Datasets that are not entirely at that site are requested there with a Rucio rule', dest='transfer', default='T2_CH_CERN')
+parser.add_option('-t', '--transfer', help='site the files are read from: T2_CH_CERN (default), T2_US_Nebraska (coffea-casa), T2_US_Purdue or T1_US_FNAL_Disk (LPC). Datasets that are not entirely at that site are requested there with a Rucio rule', dest='transfer', default='T2_CH_CERN')
 (options, args) = parser.parse_args()
 if not options.year or not options.metadata:
      parser.error('year (-y) and metadata (-m) are required, e.g. -y 2024 -m 2024')
@@ -49,6 +49,7 @@ globalredirect = {}
 globalredirect['T2_CH_CERN'] = "root://eoscms.cern.ch:1094/"
 globalredirect['T2_US_Nebraska'] = "root://xcache/" # through the XCache of coffea-casa
 globalredirect['T2_US_Purdue'] = "root://eos.cms.rcac.purdue.edu/"
+globalredirect['T1_US_FNAL_Disk'] = "root://cmsxrootd-site.fnal.gov/" # Fermilab, for the LPC
 
 # Dataset catalogue (DBS), queried with the grid proxy
 dbsurl = 'https://cmsweb.cern.ch/dbs/prod/global/DBSReader'

@@ -75,7 +75,10 @@ def run(processor_instance, samplefiles):
     # chunk size.
     cachestrategy = None
     if options.cache:
-        cache = os.path.abspath(options.cachefolder)+'/'+options.processor.removeprefix('btag_')
+        # An xrootd address (root://<server>//<folder>) is used as it is
+        cache = options.cachefolder+'/'+options.processor.removeprefix('btag_')
+        if not options.cachefolder.startswith('root://'):
+            cache = os.path.abspath(cache)
         # coffea asks for a new cache object for every chunk. The workers of the Dask cluster do
         # not have this repository, so the object is pickled together with its class, and every
         # chunk unpickles its own copy.
@@ -125,7 +128,7 @@ if __name__ == '__main__':
     parser.add_option('-c', '--chunksize', help='Number of events processed at a time (default 100000)', dest='chunksize', type=int, default=100000)
     parser.add_option('-x', '--maxchunks', help='For tests: stop after this number of chunks of each dataset (default: all)', dest='maxchunks', type=int, default=None)
     parser.add_option('-k', '--nocache', help="Do not use the column cache (it is used by default)", action='store_false', dest='cache', default=True)
-    parser.add_option('-a', '--cachefolder', help="Folder of the column caches, visible to all workers (default: cache, i.e. analysis/cache); the cache of a processor is its subfolder with the processor name, e.g. cache/monowprime2024", dest='cachefolder', default='cache')
+    parser.add_option('-a', '--cachefolder', help="Folder of the column caches, visible to all workers (default: cache, i.e. analysis/cache), or an xrootd address, e.g. root://cmseos.fnal.gov//store/user/<user>/cache; the cache of a processor is its subfolder with the processor name, e.g. cache/monowprime2024", dest='cachefolder', default='cache')
     (options, args) = parser.parse_args()
     
     processor_instance=load('data/'+options.processor+'.processor')

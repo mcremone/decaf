@@ -546,7 +546,14 @@ class AnalysisProcessor(processor.ProcessorABC):
 
         # Each pass: the nominal collections, with the ones of the variation in their place.
         # Their histograms are added to the output, which holds the sum of generator weights.
-        return processor.accumulate([output] + [self.process_shift(update(events, {**nominal, **collections}), name) for collections, name in shifts])
+        output = processor.accumulate([output] + [self.process_shift(update(events, {**nominal, **collections}), name) for collections, name in shifts])
+
+        # All the columns of this chunk have been read: a column cache on another storage (xrootd) receives them now
+        column_cache = events.attrs['@events_factory'].buffer_cache
+        if column_cache is not None:
+            column_cache.send()
+
+        return output
 
     def process_shift(self, events, shift_name):
 

@@ -9,6 +9,14 @@ from urllib.parse import quote, unquote
 
 import numpy as np
 import zstandard
+from XRootD import client
+from XRootD.client.flags import OpenFlags
+
+
+def server_and_path(address):
+    # 'root://cmseos.fnal.gov//store/user/x' -> ('root://cmseos.fnal.gov', '/store/user/x')
+    server, slash, path = address[len('root://'):].partition('/')
+    return 'root://' + server, path
 
 
 class ColumnCache(MutableMapping):
@@ -56,10 +64,23 @@ class ColumnCache(MutableMapping):
     be when the preselection of the processor changes.
 
     If a tar file cannot be written, the chunk is processed all the same and is simply not saved.
+
+    Cache on another storage, through xrootd
+    ----------------------------------------
+    The folder can be an xrootd address, e.g. root://cmseos.fnal.gov//store/user/<user>/cache: the
+    layout is the same. A storage reached through the network is slow to answer, so it is asked as
+    few times as possible: the tar files of a chunk are listed once and each is read whole, in one
+    go; the columns added by this object are collected in memory and sent as one new tar file when
+    the processor calls `send()`, at the end of the chunk.
+    A tar file that cannot be read is ignored (its columns are read from the NanoAOD file), and one
+    that cannot be sent is lost for the cache only.
     """
 
     def __init__(self, folder):
         self.folder = folder
+        self.remote = folder.startswith('root://')   # the folder is reached through xrootd
+        self.downloaded = {}   # tar file -> its whole content, for the tar files read through xrootd
+        self.to_send = {}      # chunk -> content of the tar file to send through xrootd for the columns added by this object
         self.selected = None   # one boolean per event of the chunk, once the processor has called select
         self.in_memory = {}    # key -> array, for the columns already used in this chunk
         self.before_selection = {}   # key -> array, for the columns read before select was called
@@ -111,17 +132,53 @@ class ColumnCache(MutableMapping):
                 continue
             self.save(key, array)
         self.before_selection = {}
+        # No event selected: the processor stops here, and nothing else is read for this chunk
+        if not self.selected.any():
+            self.send()
 
     def chunk_files(self, key):
         file_id, tree, entry_range = key.split('/')[:3]
         return os.path.join(self.folder, file_id[:2], file_id, entry_range)
 
+    def tar_files(self, chunk):
+        # The tar files saved so far for one chunk.
+        if not self.remote:
+            return glob.glob(glob.escape(chunk) + '.*.tar')
+        server, folder = server_and_path(os.path.dirname(chunk))
+        status, listing = client.FileSystem(server).dirlist(folder, timeout=60)
+        if not status.ok:
+            # Nothing has been saved yet for this input file (the folder is not there), or the
+            # storage does not answer: in both cases the columns are read from the NanoAOD file.
+            return []
+        name = os.path.basename(chunk)
+        return [os.path.dirname(chunk) + '/' + entry.name for entry in listing if entry.name.startswith(name + '.') and entry.name.endswith('.tar')]
+
+    def download(self, path):
+        # The whole content of a tar file read through xrootd, or None if it cannot be read.
+        with client.File() as file:
+            status, nothing = file.open(path, OpenFlags.READ, timeout=60)
+            if status.ok:
+                status, content = file.read(timeout=600)
+        if not status.ok:
+            print('Column cache: cannot read', path, '(' + status.message.strip() + '). Its columns are read from the input file.', flush=True)
+            return None
+        return content
+
     def saved_columns(self, path):
         # The columns saved in one tar file: (name, where it is in the file).
         saved = []
-        size_on_disk = os.path.getsize(path)
+        if self.remote:
+            content = self.download(path)
+            if content is None:
+                return saved
+            self.downloaded[path] = content
+            size_on_disk = len(content)
+            opened = dict(fileobj=io.BytesIO(content))
+        else:
+            size_on_disk = os.path.getsize(path)
+            opened = dict(name=path)
         try:
-            with tarfile.open(path) as tar:
+            with tarfile.open(**opened) as tar:
                 for column in tar:
                     # A file that is still being written, or that was cut short, can end with
                     # an incomplete column.
@@ -137,7 +194,7 @@ class ColumnCache(MutableMapping):
         if chunk in self.listed:
             return
         self.listed.add(chunk)
-        for path in glob.glob(glob.escape(chunk) + '.*.tar'):
+        for path in self.tar_files(chunk):
             for name, where in self.saved_columns(path):
                 if name.endswith('/selection'):
                     self.selections[path] = where
@@ -151,10 +208,13 @@ class ColumnCache(MutableMapping):
                     self.whole[name] = where
 
     def read(self, path, position, size):
-        if path not in self.readers:
-            self.readers[path] = open(path, 'rb')
-        self.readers[path].seek(position)
-        compressed = self.readers[path].read(size)
+        if path in self.downloaded:
+            compressed = self.downloaded[path][position:position + size]
+        else:
+            if path not in self.readers:
+                self.readers[path] = open(path, 'rb')
+            self.readers[path].seek(position)
+            compressed = self.readers[path].read(size)
         return np.load(io.BytesIO(zstandard.ZstdDecompressor().decompress(compressed)), allow_pickle=False)
 
     def write(self, chunk, name, array):
@@ -164,6 +224,9 @@ class ColumnCache(MutableMapping):
         if chunk in self.not_saved:
             return
         try:
+            if chunk not in self.writers and self.remote:
+                self.to_send[chunk] = io.BytesIO()
+                self.writers[chunk] = tarfile.open(fileobj=self.to_send[chunk], mode='w')
             if chunk not in self.writers:
                 self.writers[chunk] = self.new_tar_file(chunk)
             uncompressed = io.BytesIO()
@@ -172,7 +235,8 @@ class ColumnCache(MutableMapping):
             column = tarfile.TarInfo(name=name)
             column.size = len(compressed)
             self.writers[chunk].addfile(column, io.BytesIO(compressed))
-            self.writers[chunk].fileobj.flush()
+            if not self.remote:
+                self.writers[chunk].fileobj.flush()
         except OSError as error:
             print('Column cache: cannot write the columns of', chunk, '(' + repr(error) + '). This chunk is not saved.', flush=True)
             self.not_saved.add(chunk)
@@ -188,6 +252,27 @@ class ColumnCache(MutableMapping):
                 if attempt == 4:
                     raise
                 time.sleep(1)
+
+    def send(self):
+        # Through xrootd: the columns added by this object go to the storage, as one new tar file per
+        # chunk. The folders are created if they are not there.
+        for chunk, content in self.to_send.items():
+            path = chunk + '.' + uuid.uuid4().hex + '.tar'
+            with client.File() as file:
+                status, nothing = file.open(path, OpenFlags.NEW | OpenFlags.MAKEPATH, timeout=60)
+                if status.ok:
+                    status, nothing = file.write(content.getvalue(), timeout=600)
+                if status.ok:
+                    status, nothing = file.close(timeout=600)
+            if not status.ok:
+                print('Column cache: cannot send', path, '(' + status.message.strip() + '). This chunk is not saved.', flush=True)
+        self.to_send = {}
+
+    def __del__(self):
+        # Python calls this when the object is no longer used. Whatever the processor has not sent
+        # itself (it stopped before the end of the chunk) is sent now.
+        if self.to_send:
+            self.send()
 
     def find_blanked(self, key):
         # A column saved with only the selected events can be used if the processor has declared

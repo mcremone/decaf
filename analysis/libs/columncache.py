@@ -73,7 +73,7 @@ class ColumnCache(MutableMapping):
     go; the columns added by this object are collected in memory and sent as one new tar file when
     the processor calls `send()`, at the end of the chunk.
     A tar file that cannot be read is ignored (its columns are read from the NanoAOD file), and one
-    that cannot be sent is lost for the cache only.
+    that cannot be sent after three attempts is lost for the cache only.
     """
 
     def __init__(self, folder):
@@ -258,14 +258,24 @@ class ColumnCache(MutableMapping):
         # chunk. The folders are created if they are not there.
         for chunk, content in self.to_send.items():
             path = chunk + '.' + uuid.uuid4().hex + '.tar'
-            with client.File() as file:
-                status, nothing = file.open(path, OpenFlags.NEW | OpenFlags.MAKEPATH, timeout=60)
+            # A storage that many workers write to at once can be slow to answer, or refuse a folder
+            # that another worker is creating: three attempts, ten seconds apart. An attempt that
+            # fails can leave an empty file: the next one replaces it (DELETE).
+            for attempt in range(3):
+                with client.File() as file:
+                    status, nothing = file.open(path, OpenFlags.DELETE | OpenFlags.MAKEPATH, timeout=300)
+                    if status.ok:
+                        status, nothing = file.write(content.getvalue(), timeout=600)
+                    if status.ok:
+                        status, nothing = file.close(timeout=600)
                 if status.ok:
-                    status, nothing = file.write(content.getvalue(), timeout=600)
-                if status.ok:
-                    status, nothing = file.close(timeout=600)
+                    break
+                time.sleep(10)
             if not status.ok:
                 print('Column cache: cannot send', path, '(' + status.message.strip() + '). This chunk is not saved.', flush=True)
+                # Nothing is left behind
+                server, name = server_and_path(path)
+                client.FileSystem(server).rm(name, timeout=60)
         self.to_send = {}
 
     def __del__(self):

@@ -165,13 +165,18 @@ class ColumnCache(MutableMapping):
             # One value per event, e.g. PuppiMET_pt
             selected_values = self.selected
         elif steps[1:] == ['!load', '!content']:
-            # Several values per event, e.g. Jet_pt: the number of values of every event comes
-            # from the offsets of its collection (nJet), which must already have been read.
+            # Several values per event: the number of values of every event comes from offsets, which
+            # must already have been read. For the branch of a collection, e.g. Jet_pt, they are the
+            # ones of the collection (nJet); a branch on its own, e.g. LHEPdfWeight, has its own.
             collection = steps[0].split('_')[0]
-            offsets_key = '/'.join([file_id, tree, entry_range, 'offsets', quote('n' + collection + ',!load,!counts2offsets,!skip,!offsets', safe='')])
-            if offsets_key not in self.in_memory:
+            offsets_of_collection = '/'.join([file_id, tree, entry_range, 'offsets', quote('n' + collection + ',!load,!counts2offsets,!skip,!offsets', safe='')])
+            offsets_of_branch = '/'.join([file_id, tree, entry_range, 'offsets', quote(steps[0] + ',!load,!offsets', safe='')])
+            if offsets_of_collection in self.in_memory:
+                offsets = self.in_memory[offsets_of_collection]
+            elif offsets_of_branch in self.in_memory:
+                offsets = self.in_memory[offsets_of_branch]
+            else:
                 return None
-            offsets = self.in_memory[offsets_key]
             if len(offsets) != len(self.selected) + 1:
                 return None
             selected_values = np.repeat(self.selected, np.diff(offsets))

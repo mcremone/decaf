@@ -151,7 +151,9 @@ class AnalysisProcessor(processor.ProcessorABC):
         # Not needed in 'btag' mode, which is the one producing these files.
         if self._mode == 'analysis':
 
-            # Jet counts of each group: the counts of its datasets added together
+            # Jet counts of the datasets of each group. The histograms are kept in a list and not added to
+            # each other: adding two histograms whose axes are not defined in the same way (as the 'btag'
+            # axis of outputs made before and after it got fixed categories) gives wrong counts, with no error.
             btageff = {}
             for filename in glob.glob('hists/btag_monowprime'+name+'/*.coffea'):
                 dataset = os.path.basename(filename).replace('.coffea', '')
@@ -162,29 +164,27 @@ class AnalysisProcessor(processor.ProcessorABC):
                 for group, names in self._btag_groups.items():
                     if not any(_name in dataset for _name in names):
                         continue
-                    if group in btageff:
-                        btageff[group] = btageff[group] + counts
-                    else:
-                        btageff[group] = counts
+                    if group not in btageff:
+                        btageff[group] = []
+                    btageff[group].append(counts[{'region': sum, 'ntoptaggable': sum}])
 
             # One efficiency map per group: the fraction of jets passing each working point, by hadron
             # flavour, |eta| and pT. The signal regions and the two categories (0 and 1 top-taggable AK8
             # jets) are added together: the efficiencies of the two categories agree within a few percent,
             # and the boosted one alone has too few jets. An efficiency is a ratio: it is computed here,
-            # from the total counts. Format of the BTV example (see BTagCorrector in corrections.py): inputs
+            # from the counts of all the datasets of the group, added bin by bin. Format of the BTV example (see BTagCorrector in corrections.py): inputs
             # working point (L, M, ...), hadron flavour (0, 4, 5), |eta| and pT. Empty bins get efficiency 0.
             wp_names = {'loose': 'L', 'medium': 'M', 'tight': 'T', 'xtight': 'XT', 'xxtight': 'XXT'}
             self._btagmaps = {}
             for group in btageff:
-                counts = btageff[group][{'region': sum, 'ntoptaggable': sum}]
-                pt_edges = [float(x) for x in counts.axes['pt'].edges]
-                abseta_edges = [float(x) for x in counts.axes['abseta'].edges]
+                pt_edges = [float(x) for x in btageff[group][0].axes['pt'].edges]
+                abseta_edges = [float(x) for x in btageff[group][0].axes['abseta'].edges]
                 wp_content = []
-                for wp in counts.axes['wp']:
+                for wp in btageff[group][0].axes['wp']:
                     flav_content = []
                     for flav in [0, 4, 5]:
-                        passed = counts[{'wp': wp, 'btag': 'pass', 'flavor': hist.loc(flav)}].values()
-                        total = counts[{'wp': wp, 'btag': sum, 'flavor': hist.loc(flav)}].values()
+                        passed = sum(counts[{'wp': wp, 'btag': 'pass', 'flavor': hist.loc(flav)}].values() for counts in btageff[group])
+                        total = sum(counts[{'wp': wp, 'btag': sum, 'flavor': hist.loc(flav)}].values() for counts in btageff[group])
                         eff = np.where(total > 0, passed/np.maximum(total, 1e-12), 0.)   # axes: pt, abseta
                         abseta_content = [
                             {"nodetype": "binning", "input": "pt", "edges": pt_edges, "flow": "clamp",

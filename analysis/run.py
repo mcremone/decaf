@@ -116,6 +116,8 @@ def run(processor_instance, samplefiles):
         filelist = {}
         if options.dataset:
             if not any(_dataset in dataset for _dataset in options.dataset.split(',')): continue
+        if options.exclude:
+            if any(_dataset in dataset for _dataset in options.exclude.split(',')): continue
         print('Processing:',dataset)
         files = []
         for file in info['files'][fileslice]:
@@ -138,7 +140,8 @@ if __name__ == '__main__':
     parser = OptionParser()
     parser.add_option('-p', '--processor', help='processor', dest='processor')
     parser.add_option('-m', '--metadata', help='metadata', dest='metadata')
-    parser.add_option('-d', '--dataset', help='dataset', dest='dataset')
+    parser.add_option('-d', '--dataset', help='only the datasets whose name contains one of these comma-separated strings', dest='dataset')
+    parser.add_option('-v', '--exclude', help='leave out the datasets whose name contains one of these comma-separated strings', dest='exclude')
     parser.add_option('-e', '--executor', help="'futures' (default, local processes), 'dask' (the cluster of coffea-casa), 'gateway' (Dask Gateway, Purdue AF), 'lxplus' (HTCondor at CERN) or 'lpc' (HTCondor at the LPC)", dest='executor', default='futures')
     parser.add_option('-n', '--cores', help="With 'gateway', 'lxplus' and 'lpc', when the cluster is created here: cores of each worker, or of each job with -j (default 1: workers with more than one core were measured 3 to 4 times slower for the same total)", dest='cores', type=int, default=1)
     parser.add_option('-j', '--processes', help="With 'lxplus' and 'lpc': number of workers started inside each job (default 1). Each takes one chunk at a time, in its own process, and the cores of the job (-n) are shared among them: -n 8 -j 8 gives eight single-core workers per job, -n 8 -j 1 one worker with eight threads (slow: see env.sh). -w counts jobs, so the workers are -w times -j, and the memory (-g) is for each worker", dest='processes', type=int, default=1)

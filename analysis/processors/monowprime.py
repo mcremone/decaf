@@ -443,6 +443,29 @@ class AnalysisProcessor(processor.ProcessorABC):
         if len(events) == 0:
             return output
 
+        # V+jets: each sample binned in the boson pT holds all the events above its threshold (the
+        # PTNuNu-200 one has every event with pT(nunu) > 200 GeV), so the samples overlap. From each one
+        # only the events up to the threshold of the next are kept, as the Run 3 mono-jet analysis does
+        # (pyRAT, modules/sample_stitcher.py). LHE.Vpt is the pT of the boson at matrix-element level.
+        # Thresholds: 100, 200, 400 and 600 GeV. The events are dropped here, before the corrections and
+        # the passes over the systematic variations, which are then not computed for them. The sum of
+        # generator weights is filled in preprocess with all the events of the sample, as its cross
+        # section requires. Not part of the preselection, which is stored in the column cache.
+        dataset = events.metadata['dataset']
+        if 'PTNuNu-100' in dataset or 'PTLNu-100' in dataset or 'PTLL-100' in dataset:
+            events = events[events.LHE.Vpt < 200]
+        if 'PTNuNu-200' in dataset or 'PTLNu-200' in dataset or 'PTLL-200' in dataset:
+            events = events[events.LHE.Vpt < 400]
+        if 'PTNuNu-400' in dataset or 'PTLNu-400' in dataset or 'PTLL-400' in dataset:
+            events = events[events.LHE.Vpt < 600]
+
+        # Chunks in which no event is left
+        if len(events) == 0:
+            column_cache = events.attrs['@events_factory'].buffer_cache
+            if column_cache is not None:
+                column_cache.send()
+            return output
+
         ###
         # Jet energy corrections, with the factories built in corrections.py (coffea's CorrectedJetsFactory
         # and the JME correctionlib files).
@@ -1157,21 +1180,6 @@ class AnalysisProcessor(processor.ProcessorABC):
         # Resolved category: at least four clean AK4 jets, of which exactly two are b-tagged,
         # and the mass windows of the W boson and top quark candidates
         selection.add('fourjets', (j_nclean>=4))
-
-        # V+jets: each sample binned in the boson pT holds all the events above its threshold (the
-        # PTNuNu-200 one has every event with pT(nunu) > 200 GeV), so the samples overlap. From each one
-        # only the events up to the threshold of the next are kept, as the Run 3 mono-jet analysis does
-        # (pyRAT, modules/sample_stitcher.py). LHE.Vpt is the pT of the boson at matrix-element level.
-        # The cross section and the sum of weights of a sample are the ones of all its events, so the
-        # events kept are normalised correctly. Thresholds: 100, 200, 400 and 600 GeV.
-        stitching = np.ones(len(events), dtype='bool')
-        if 'PTNuNu-100' in dataset or 'PTLNu-100' in dataset or 'PTLL-100' in dataset:
-            stitching = ak.to_numpy(events.LHE.Vpt < 200)
-        if 'PTNuNu-200' in dataset or 'PTLNu-200' in dataset or 'PTLL-200' in dataset:
-            stitching = ak.to_numpy(events.LHE.Vpt < 400)
-        if 'PTNuNu-400' in dataset or 'PTLNu-400' in dataset or 'PTLL-400' in dataset:
-            stitching = ak.to_numpy(events.LHE.Vpt < 600)
-        selection.add('stitching', stitching)
         selection.add('twobjets', (j_nbtagM==2))
         selection.add('wmass', (wmass > 60) & (wmass < 110))
         selection.add('topmass', (topmass > 90) & (topmass < 250))
@@ -1185,15 +1193,15 @@ class AnalysisProcessor(processor.ProcessorABC):
         regions = [
             {
                 # Resolved
-                'sr': ['topmass','wmass','fourjets','twobjets','iszeroL','jetvetomap','met_triggers','stitching'],
-                'tmcr': ['topmass','wmass','fourjets','twobjets','isoneM','jetvetomap','met_triggers','stitching'],
-                'tecr': ['topmass','wmass','fourjets','twobjets','isoneE','jetvetomap','singleelectron_triggers','met100','stitching'],
+                'sr': ['topmass','wmass','fourjets','twobjets','iszeroL','jetvetomap','met_triggers'],
+                'tmcr': ['topmass','wmass','fourjets','twobjets','isoneM','jetvetomap','met_triggers'],
+                'tecr': ['topmass','wmass','fourjets','twobjets','isoneE','jetvetomap','singleelectron_triggers','met100'],
             },
             {
                 # Boosted
-                'sr': ['toptagged','fatjet','iszeroL','extrab','jetvetomap','met_triggers','stitching'],
-                'tmcr': ['toptagged','isoneM','fatjet','extrab','jetvetomap','met_triggers','stitching'],
-                'tecr': ['toptagged','isoneE','fatjet','extrab','jetvetomap','singleelectron_triggers','met100','stitching'],
+                'sr': ['toptagged','fatjet','iszeroL','extrab','jetvetomap','met_triggers'],
+                'tmcr': ['toptagged','isoneM','fatjet','extrab','jetvetomap','met_triggers'],
+                'tecr': ['toptagged','isoneE','fatjet','extrab','jetvetomap','singleelectron_triggers','met100'],
             },
         ]
 

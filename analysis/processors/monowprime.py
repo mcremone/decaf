@@ -142,7 +142,7 @@ class AnalysisProcessor(processor.ProcessorABC):
             'btageff': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.StrCategory([], name='wp', growth=True, label='Working point'),
-                hist.axis.StrCategory([], name='btag', growth=True, label='pass/fail'),
+                hist.axis.StrCategory(['pass', 'fail'], name='btag', label='pass/fail'),
                 hist.axis.IntCategory([0, 4, 5], name='flavor', label='Jet hadronFlavour'),
                 # Binning of the BTV scale factor derivation
                 hist.axis.Variable([20, 30, 50, 70, 100, 140, 200, 300, 600, 1000], name='pt', label=r'Jet $p_{T}$ [GeV]'),
@@ -344,6 +344,15 @@ class AnalysisProcessor(processor.ProcessorABC):
                 singleelectron_triggers = singleelectron_triggers | ak.to_numpy(events.HLT[path])
 
             selected = lumimask & met_filters & (met_triggers | singleelectron_triggers)
+
+            # A chunk in which the selected events have no AK4 jet, no AK8 jet or no subjet at all is of
+            # no use to the analysis, and coffea cannot correct an empty collection of jets (it takes the
+            # seed of the resolution smearing from the first and last jet): none of its events is kept.
+            number_of_ak4_jets = ak.sum(ak.num(events.Jet, axis=1)[selected])
+            number_of_ak8_jets = ak.sum(ak.num(events.FatJet, axis=1)[selected])
+            number_of_subjets  = ak.sum(ak.num(events.SubJet, axis=1)[selected])
+            if number_of_ak4_jets == 0 or number_of_ak8_jets == 0 or number_of_subjets == 0:
+                selected = np.zeros(len(events), dtype='bool')
 
         # Only the selected events are used from here on. The column cache saves the selection and the
         # sums, and every column of the chunk with the selected events only.

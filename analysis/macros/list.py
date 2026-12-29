@@ -4,6 +4,7 @@
 # its number of events. To be run from the analysis folder, after sourcing env.sh (grid proxy for the
 # dataset catalogue, and PYTHONPATH to find data/process.py):
 #   python macros/list.py -y 2024 -m 2024
+# With -u, an existing file is kept and only the datasets of data/process.py missing from it are added.
 # One entry per dataset:
 #   simulation: the dataset name of data/process.py, e.g. TTto4Q_TuneCP5_13p6TeV_powheg-pythia8
 #   data:       primary dataset and era, e.g. JetMET0_Run2024C
@@ -25,6 +26,7 @@ parser = OptionParser()
 parser.add_option('-y', '--year', help='year (2024)', dest='year')
 parser.add_option('-d', '--dataset', help='only the processes of data/process.py whose name contains one of these comma-separated strings', dest='dataset')
 parser.add_option('-m', '--metadata', help='name of the output: metadata/<name>.json.gz', dest='metadata')
+parser.add_option('-u', '--update', action='store_true', dest='update', help='add to an existing metadata/<name>.json.gz the datasets of data/process.py that are not in it yet; the entries already there are kept as they are')
 parser.add_option('-c', '--custom', action='store_true', dest='custom', help='custom samples, listed from the folders in this script instead of the dataset catalogue')
 parser.add_option('-k', '--skip', help='with --custom: text file with files to leave out, one per line', dest='skip')
 parser.add_option('-r', '--remove', action='store_true', dest='remove', help='with --custom: open every file and leave out the ones that cannot be opened; they are listed in data/removed_files.txt')
@@ -155,9 +157,21 @@ if options.skip:
 removed = []
 datadef = {}
 datasets = []
+json_output = "metadata/"+options.metadata+".json.gz"
+if options.update:
+     # Start from the existing file: its entries are kept, and only the missing datasets are looked for
+     if not os.path.isfile(json_output):
+          sys.exit('File '+json_output+' does not exist: nothing to update')
+     with gzip.open(json_output) as fin:
+          datadef = json.load(fin)
+     print('Updating',json_output,'which has',len(datadef),'entries')
 for dataset in xsections.keys():
      if options.dataset:
           if not any(_dataset in dataset for _dataset in options.dataset.split(',')): continue
+     # --update: skip what is already in the file. The entries of a simulated dataset have its name;
+     # the ones of data start with it (e.g. JetMET0_Run2024C for JetMET).
+     if options.update and (dataset in datadef or (xsections[dataset] == -1 and any(key.startswith(dataset) for key in datadef))):
+          continue
      xs = xsections[dataset]
      isData = (xs == -1)
      # entries[key] = {'files': [...], 'nevents': N}; one key per dataset (simulation)
@@ -238,7 +252,6 @@ for dataset in xsections.keys():
               }
         
 os.makedirs("metadata", exist_ok=True)
-json_output = "metadata/"+options.metadata+".json.gz"
 with gzip.open(json_output, "wt") as fout:
      json.dump(datadef, fout, indent=4)
      #fp.write("\n")

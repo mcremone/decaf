@@ -132,15 +132,15 @@ class AnalysisProcessor(processor.ProcessorABC):
         # Groups of simulated datasets sharing one b-tagging efficiency map: BTV asks for efficiencies derived
         # separately for groups of simulated processes, leaving the grouping to the analysis. Substrings
         # matched against the dataset name, as in self._samples. With one map per dataset most maps had too
-        # few jets. In the samples of 2024 the efficiencies of ttbar and single top agree within statistics,
-        # while the ones of Z->nunu differ from W+jets and DY (light jets by 13%), so these are kept apart.
+        # few jets. In the samples of 2024 the efficiencies of ttbar and single top agree within statistics.
+        # Z->nunu and DY are the same physics process and share a map; W+jets has its own (its light-jet
+        # efficiency is 13% higher than the one of Z->nunu).
         # To change the groups, edit them here and create the processor again: the 'btag' mode keeps the
         # jet counts of each dataset, so nothing has to be run again.
         self._btag_groups = {
             'Top':     ('TTto','TBbarQ','TbarBQ','TBbarto','TbarBto','TWminus','TbarWplus'),
             'WJets':   ('WtoLNu',),
-            'ZJets':   ('Zto2Nu',),
-            'DY':      ('DYto2L',),
+            'ZJets':   ('Zto2Nu','DYto2L'),
             'Diboson': ('WW','WZ','ZZ'),
             'QCD':     ('QCD',),
         }

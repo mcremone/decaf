@@ -468,7 +468,10 @@ class BTagCorrector:
             sf_heavy_flat = sf_heavy.evaluate(
                 variation_heavy, wp, jetflav_heavy, jetabseta_heavy, jetpt_heavy
             )
-            sf_flat = ak.to_numpy(ak.copy(jetpt))
+            # CHANGED with respect to the BTV example, which has ak.to_numpy(ak.copy(jetpt)): ak.copy also copies
+            # what is attached to the array, here coffea's description of the open input file, and took
+            # 95% of the time of every pass over the events. Only the numbers are copied.
+            sf_flat = np.array(ak.to_numpy(jetpt))
             sf_flat[jetflav > 3] = sf_heavy_flat
             sf_flat[jetflav < 4] = sf_light_flat
             sf_DATA_MC = ak.unflatten(sf_flat, jetcounts)

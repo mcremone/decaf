@@ -64,7 +64,7 @@ def scale(folder):
     bkg_map["DY+jets"] = ["DYto2L"]
     bkg_map["W+jets"] = ["WtoLNu"]
     bkg_map["TT"] = ["TTto"]
-    bkg_map["ST"] = ["TBbarQ", "TbarBQ", "TWminus", "TbarWplus"]
+    bkg_map["ST"] = ["TBbarQ", "TbarBQ", "TBbarto", "TbarBto", "TWminus", "TbarWplus"]
     bkg_map["WW"] = ["WW"]
     bkg_map["WZ"] = ["WZ"]
     bkg_map["ZZ"] = ["ZZ"]

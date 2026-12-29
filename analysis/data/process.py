@@ -48,6 +48,14 @@ processes =    {
     'TBbarQtoLNu-t-channel-4FS_TuneCP5_13p6TeV_powheg-madspin-pythia8' :('TBbarQtoLNu-t-channel-4FS', 'MC', 47.85),
     'TbarBQtoLNu-t-channel-4FS_TuneCP5_13p6TeV_powheg-madspin-pythia8' :('TbarBQtoLNu-t-channel-4FS', 'MC', 28.78),
 
+    # single top, s-channel. 7.244 pb (top) and 4.534 pb (antitop), NNLO, from the same LHC top working
+    # group page as the t-channel and tW values (LHCPhysics/SingleTopNNLORef), times the branching
+    # fractions 0.67 (hadronic) and 0.33 (leptonic).
+    'TBbarto2Q-s-channel_TuneCP5_13p6TeV_powheg-pythia8'  :('TBbarto2Q-s-channel', 'MC', 4.853),
+    'TbarBto2Q-s-channel_TuneCP5_13p6TeV_powheg-pythia8'  :('TbarBto2Q-s-channel', 'MC', 3.038),
+    'TBbartoLNu-s-channel_TuneCP5_13p6TeV_powheg-pythia8' :('TBbartoLNu-s-channel', 'MC', 2.391),
+    'TbarBtoLNu-s-channel_TuneCP5_13p6TeV_powheg-pythia8' :('TbarBtoLNu-s-channel', 'MC', 1.496),
+
     # single top, tW. 87.9 pb for top plus antitop, times the branching fractions per charge:
     # 0.05445 (2L2Nu), 0.2211 (LNu2Q), 0.2211 (4Q).
     'TbarWplusto2L2Nu_TuneCP5_13p6TeV_powheg-pythia8' :('TbarWplusto2L2Nu', 'MC', 4.786),

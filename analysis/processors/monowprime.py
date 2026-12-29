@@ -385,84 +385,110 @@ class AnalysisProcessor(processor.ProcessorABC):
         fatjet_factory = self._corrections['fatjet_factory'][self._year]
         met_factory    = self._corrections['met_factory']
 
-        def add_jec_variables(jets):
+        def build_jecs(jets, genjets, jet_factory, threshold):
             jets['pt_raw'] = (1 - jets.rawFactor)*jets.pt
             jets['mass_raw'] = (1 - jets.rawFactor)*jets.mass
             # Not 'rho': coffea's vector methods read a field of that name as the transverse momentum
             jets['event_rho'] = ak.broadcast_arrays(events.Rho.fixedGridRhoFastjetAll, jets.pt)[0]
             jets['run'] = ak.broadcast_arrays(ak.values_astype(events.run, np.int64), jets.pt)[0]
-            return jets
+            if isData:
+                jets    = jet_factory['data'].build(jets)
+            else:
+                # pT of the closest generator-level jet within half the jet radius (JME), 0 if there is none.
+                # coffea then uses the scaling method for the resolution smearing if this is non-zero and
+                # within three times the resolution of the jet pT, and random smearing otherwise.
+                jets['pt_gen']    = ak.values_astype(ak.fill_none(jets.nearest(genjets, threshold=threshold).pt, 0.), np.float32)
+                 mc = 'mc_nominal' if self._mode == 'btag' else 'mc'
+                jets    = jet_factory[mc].build(jets)
+                return jets
+        
+        nominal = {}
+        shifts = [({}, None)]
+        if ak.num(events.Jet, axis=1)>0:
+            jets = build_jecs(events.Jet, events.GenJet, jet_factory, 0.2)
+            nominal["Jet"]= jets
+            
+            met = events.PuppiMET
+            met['MetUnclustEnUpDeltaX'] = met.ptUnclusteredUp*np.cos(met.phiUnclusteredUp) - met.pt*np.cos(met.phi)
+            met['MetUnclustEnUpDeltaY'] = met.ptUnclusteredUp*np.sin(met.phiUnclusteredUp) - met.pt*np.sin(met.phi)
+            type1_jets = jets[(jets.pt > 15) & ((jets.neEmEF + jets.chEmEF) < 0.9)]
+            met = met_factory.build(met, type1_jets)            
+            nominal["PuppiMET"]: met
 
-        jets    = add_jec_variables(events.Jet)
-        subjets = add_jec_variables(events.SubJet)
-        fatjets = add_jec_variables(events.FatJet)
-
-        if isData:
-            jets    = jet_factory['data'].build(jets)
-            subjets = jet_factory['data'].build(subjets)
-            fatjets = fatjet_factory['data'].build(fatjets)
+            for variation in [f'JES_{source}' for source in self._jes_sources] + ['JER']:
+                for direction, label in [('up', 'Up'), ('down', 'Down')]:
+                    shifts.append((
+                        {
+                            **nominal,
+                            "Jet": jets[variation][direction],
+                            "PuppiMET": met[variation][direction],
+                        },
+                        variation+label
+                    ))
+            shifts.extend([
+                ({**nominal, "PuppiMET": met.MET_UnclusteredEnergy.up}, "UESUp"),
+                ({**nominal, "PuppiMET": met.MET_UnclusteredEnergy.down}, "UESDown"),
+            ])
         else:
-            # pT of the closest generator-level jet within half the jet radius (JME), 0 if there is none.
-            # coffea then uses the scaling method for the resolution smearing if this is non-zero and
-            # within three times the resolution of the jet pT, and random smearing otherwise.
-            jets['pt_gen']    = ak.values_astype(ak.fill_none(jets.nearest(events.GenJet, threshold=0.2).pt, 0.), np.float32)
-            subjets['pt_gen'] = ak.values_astype(ak.fill_none(subjets.nearest(events.SubGenJetAK8, threshold=0.2).pt, 0.), np.float32)
-            fatjets['pt_gen'] = ak.values_astype(ak.fill_none(fatjets.nearest(events.GenJetAK8, threshold=0.4).pt, 0.), np.float32)
-            # b-tagging efficiency maps: only the nominal jets are used, so the factories without the
-            # energy scale uncertainty sources are taken (see corrections.py)
-            mc = 'mc_nominal' if self._mode == 'btag' else 'mc'
-            jets    = jet_factory[mc].build(jets)
-            subjets = jet_factory[mc].build(subjets)
-            fatjets = fatjet_factory[mc].build(fatjets)
+            return output
 
-        ###
-        # Missing transverse momentum: the change of the AK4 jets with respect to NanoAOD (new energy
-        # scale, resolution smearing, and their variations) is propagated to PuppiMET, for the jets
-        # entering the Type-1 correction (pT > 15 GeV, electromagnetic fraction < 0.9).
-        # AK8 jets are not propagated (JME recommendation).
-        ###
-
-        met = events.PuppiMET
-        met['MetUnclustEnUpDeltaX'] = met.ptUnclusteredUp*np.cos(met.phiUnclusteredUp) - met.pt*np.cos(met.phi)
-        met['MetUnclustEnUpDeltaY'] = met.ptUnclusteredUp*np.sin(met.phiUnclusteredUp) - met.pt*np.sin(met.phi)
-        type1_jets = jets[(jets.pt > 15) & ((jets.neEmEF + jets.chEmEF) < 0.9)]
-        met = met_factory.build(met, type1_jets)
-
+        if ak.num(events.SubJet, axis=1)>0:
+            subjets = build_jecs(events.SubJet, events.SubGenJetAK8, jet_factory, 0.2)
+            nominal["SubJet"] = subjets
+            for variation in [f'JES_{source}' for source in self._jes_sources] + ['JER']:
+                for direction, label in [('up', 'Up'), ('down', 'Down')]:
+                    shifts.append((
+                        {
+                            **nominal,
+                            "SubJet": subjets[variation][direction]
+                        },
+                        variation+label
+                    ))
+            
+        if ak.num(events.FatJet, axis=1)>0:
+            fatjets = build_jecs(events.FatJet, events.GenJetAK8, fatjet_factory, 0.4)
+            nominal["FatJet"] = fatjets
+            for variation in [f'JES_{source}' for source in self._jes_sources] + ['JER']:
+                for direction, label in [('up', 'Up'), ('down', 'Down')]:
+                    shifts.append((
+                        {
+                            **nominal,
+                            "FatJet": fatjets[variation][direction]
+                        },
+                        variation+label
+                    ))
+        
         ###
         # Muon momentum scale (data and simulation) and resolution (simulation), applied here with the
         # Muon POG module, following its coffea example. Muons outside 26 < pT < 200 GeV keep their pT.
         # The corrected muon pT is not propagated to the missing transverse momentum.
         ###
 
-        import contextlib, io
-        MuonScaRe, muon_cset = self._corrections['get_mu_pt_sf'](self._year)
-        muons = events.Muon
-        # The module prints a message for every chunk with muons outside 26-200 GeV: silenced here.
-        with contextlib.redirect_stdout(io.StringIO()):
-            if isData:
-                muons['pt'] = MuonScaRe.pt_scale(1, muons.pt, muons.eta, muons.phi, muons.charge, muon_cset, nested=True)
-            else:
-                pt_scaled  = MuonScaRe.pt_scale(0, muons.pt, muons.eta, muons.phi, muons.charge, muon_cset, nested=True)
-                pt_smeared = MuonScaRe.pt_resol(pt_scaled, muons.eta, muons.phi, muons.nTrackerLayers, events.event, events.luminosityBlock, muon_cset, nested=True)
-                muons['pt'] = pt_smeared
-
-        ###
-        # One pass over the events for the nominal collections and, in simulation, one for each
-        # variation. A jet variation is applied to all jet collections and to the missing momentum together.
-        # A theory variation replaces genWeight by genWeight times its per-event factor.
-        ###
-
-        nominal = {
-            "Jet": jets,
-            "SubJet": subjets,
-            "FatJet": fatjets,
-            "PuppiMET": met,
-            "Muon": muons,
-        }
-
-        # One entry for each pass over the events: the collections that replace the nominal ones, and the
-        # name of the variation. The first is the nominal pass, with nothing replaced.
-        shifts = [({}, None)]
+        
+        if ak.num(events.Muon, axis=1)>0:
+            import contextlib, io
+            MuonScaRe, muon_cset = self._corrections['get_mu_pt_sf'](self._year)
+            muons = events.Muon
+            # The module prints a message for every chunk with muons outside 26-200 GeV: silenced here.
+            with contextlib.redirect_stdout(io.StringIO()):
+                if isData:
+                    muons['pt'] = MuonScaRe.pt_scale(1, muons.pt, muons.eta, muons.phi, muons.charge, muon_cset, nested=True)
+                else:
+                    pt_scaled  = MuonScaRe.pt_scale(0, muons.pt, muons.eta, muons.phi, muons.charge, muon_cset, nested=True)
+                    pt_smeared = MuonScaRe.pt_resol(pt_scaled, muons.eta, muons.phi, muons.nTrackerLayers, events.event, events.luminosityBlock, muon_cset, nested=True)
+                    muons['pt'] = pt_smeared
+                nominal["Muon"] = : muons
+                muons = ak.with_field(muons, MuonScaRe.pt_scale_var(pt_smeared, muons.eta, muons.phi, muons.charge, 'up', muon_cset, nested=True), 'pt')
+                shifts.append(({**nominal, "Muon": muons}, 'muon_scaleUp'))
+    
+                muons = ak.with_field(muons, MuonScaRe.pt_scale_var(pt_smeared, muons.eta, muons.phi, muons.charge, 'dn', muon_cset, nested=True), 'pt')
+                shifts.append(({**nominal, "Muon": muons}, 'muon_scaleDown'))
+    
+                muons = ak.with_field(muons, MuonScaRe.pt_resol_var(pt_scaled, pt_smeared, muons.eta, 'up', muon_cset, nested=True), 'pt')
+                shifts.append(({**nominal, "Muon": muons}, 'muon_resolutionUp'))
+    
+                muons = ak.with_field(muons, MuonScaRe.pt_resol_var(pt_scaled, pt_smeared, muons.eta, 'dn', muon_cset, nested=True), 'pt')
+                shifts.append(({**nominal, "Muon": muons}, 'muon_resolutionDown'))
 
         ###
         # Theory variations, in simulation only (data has no genWeight).
@@ -510,39 +536,6 @@ class AnalysisProcessor(processor.ProcessorABC):
                 pdfas_unc   = np.sqrt(pdf_unc**2 + alphas_unc**2)
                 shifts.append(({"genWeight": events.genWeight*(1 + pdfas_unc)}, "pdfUp"))
                 shifts.append(({"genWeight": events.genWeight*(1 - pdfas_unc)}, "pdfDown"))
-
-            for variation in [f'JES_{source}' for source in self._jes_sources] + ['JER']:
-                for direction, label in [('up', 'Up'), ('down', 'Down')]:
-                    shifts.append((
-                        {
-                            **nominal,
-                            "Jet": jets[variation][direction],
-                            "SubJet": subjets[variation][direction],
-                            "FatJet": fatjets[variation][direction],
-                            "PuppiMET": met[variation][direction],
-                        },
-                        variation+label
-                    ))
-            shifts.extend([
-                ({**nominal, "PuppiMET": met.MET_UnclusteredEnergy.up}, "UESUp"),
-                ({**nominal, "PuppiMET": met.MET_UnclusteredEnergy.down}, "UESDown"),
-            ])
-
-            # Muon momentum scale and resolution variations.
-            # ak.with_field returns a new array: muons['pt'] = ... would change the array already stored
-            # in nominal and in the previous variations, and all passes would see the last variation.
-            with contextlib.redirect_stdout(io.StringIO()):
-                muons = ak.with_field(muons, MuonScaRe.pt_scale_var(pt_smeared, muons.eta, muons.phi, muons.charge, 'up', muon_cset, nested=True), 'pt')
-                shifts.append(({**nominal, "Muon": muons}, 'muon_scaleUp'))
-
-                muons = ak.with_field(muons, MuonScaRe.pt_scale_var(pt_smeared, muons.eta, muons.phi, muons.charge, 'dn', muon_cset, nested=True), 'pt')
-                shifts.append(({**nominal, "Muon": muons}, 'muon_scaleDown'))
-
-                muons = ak.with_field(muons, MuonScaRe.pt_resol_var(pt_scaled, pt_smeared, muons.eta, 'up', muon_cset, nested=True), 'pt')
-                shifts.append(({**nominal, "Muon": muons}, 'muon_resolutionUp'))
-
-                muons = ak.with_field(muons, MuonScaRe.pt_resol_var(pt_scaled, pt_smeared, muons.eta, 'dn', muon_cset, nested=True), 'pt')
-                shifts.append(({**nominal, "Muon": muons}, 'muon_resolutionDown'))
 
         # Each pass: the nominal collections, with the ones of the variation in their place.
         # Their histograms are added to the output, which holds the sum of generator weights.

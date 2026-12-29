@@ -76,20 +76,21 @@ class AnalysisProcessor(processor.ProcessorABC):
         # Jet energy scale sources: each one is two more passes over the simulated events (up, down).
         # Either the reduced set of 11 sources (JME default, Run 3 mono-jet AN-2023/206: six correlated
         # across years, five per year) or the single source 'Total'. Both are in corrections.py.
-        self._jes_sources = [
-            'Regrouped_Absolute',
-            'Regrouped_RelativeBal',
-            'Regrouped_BBEC1',
-            'Regrouped_EC2',
-            'Regrouped_HF',
-            'Regrouped_FlavorQCD',
-            f'Regrouped_Absolute_{year}',
-            f'Regrouped_RelativeSample_{year}',
-            f'Regrouped_BBEC1_{year}',
-            f'Regrouped_EC2_{year}',
-            f'Regrouped_HF_{year}',
-        ]
-        #self._jes_sources = ['Total']
+        # For the moment the single source, to keep the number of passes low.
+        #self._jes_sources = [
+        #    'Regrouped_Absolute',
+        #    'Regrouped_RelativeBal',
+        #    'Regrouped_BBEC1',
+        #    'Regrouped_EC2',
+        #    'Regrouped_HF',
+        #    'Regrouped_FlavorQCD',
+        #    f'Regrouped_Absolute_{year}',
+        #    f'Regrouped_RelativeSample_{year}',
+        #    f'Regrouped_BBEC1_{year}',
+        #    f'Regrouped_EC2_{year}',
+        #    f'Regrouped_HF_{year}',
+        #]
+        self._jes_sources = ['Total']
 
         # Substrings matched against the dataset name (13.6 TeV naming, see data/process.py).
         # No signal sample is listed yet.

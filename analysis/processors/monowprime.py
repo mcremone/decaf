@@ -608,16 +608,28 @@ class AnalysisProcessor(processor.ProcessorABC):
             # in nominal and in the previous variations, and all passes would see the last variation.
             if "Muon" in nominal:
                 with contextlib.redirect_stdout(io.StringIO()):
-                    muons = ak.with_field(muons, MuonScaRe.pt_scale_var(pt_smeared, muons.eta, muons.phi, muons.charge, 'up', muon_cset, nested=True), 'pt')
+                    # The Muon POG functions can return a pT that is not a number: the uncertainty of the
+                    # scale is the square root of a sum that turns negative for a few muons of very low pT
+                    # (seen for one of 5.7 GeV), far below the 26-200 GeV range of the correction. Such a
+                    # muon keeps its nominal pT in the variation.
+                    pt_scale_up = MuonScaRe.pt_scale_var(pt_smeared, muons.eta, muons.phi, muons.charge, 'up', muon_cset, nested=True)
+                    pt_scale_up = ak.where(np.isfinite(pt_scale_up), pt_scale_up, pt_smeared)
+                    muons = ak.with_field(muons, pt_scale_up, 'pt')
                     shifts.append(({"Muon": muons}, 'muon_scaleUp'))
 
-                    muons = ak.with_field(muons, MuonScaRe.pt_scale_var(pt_smeared, muons.eta, muons.phi, muons.charge, 'dn', muon_cset, nested=True), 'pt')
+                    pt_scale_down = MuonScaRe.pt_scale_var(pt_smeared, muons.eta, muons.phi, muons.charge, 'dn', muon_cset, nested=True)
+                    pt_scale_down = ak.where(np.isfinite(pt_scale_down), pt_scale_down, pt_smeared)
+                    muons = ak.with_field(muons, pt_scale_down, 'pt')
                     shifts.append(({"Muon": muons}, 'muon_scaleDown'))
 
-                    muons = ak.with_field(muons, MuonScaRe.pt_resol_var(pt_scaled, pt_smeared, muons.eta, 'up', muon_cset, nested=True), 'pt')
+                    pt_resolution_up = MuonScaRe.pt_resol_var(pt_scaled, pt_smeared, muons.eta, 'up', muon_cset, nested=True)
+                    pt_resolution_up = ak.where(np.isfinite(pt_resolution_up), pt_resolution_up, pt_smeared)
+                    muons = ak.with_field(muons, pt_resolution_up, 'pt')
                     shifts.append(({"Muon": muons}, 'muon_resolutionUp'))
 
-                    muons = ak.with_field(muons, MuonScaRe.pt_resol_var(pt_scaled, pt_smeared, muons.eta, 'dn', muon_cset, nested=True), 'pt')
+                    pt_resolution_down = MuonScaRe.pt_resol_var(pt_scaled, pt_smeared, muons.eta, 'dn', muon_cset, nested=True)
+                    pt_resolution_down = ak.where(np.isfinite(pt_resolution_down), pt_resolution_down, pt_smeared)
+                    muons = ak.with_field(muons, pt_resolution_down, 'pt')
                     shifts.append(({"Muon": muons}, 'muon_resolutionDown'))
 
         # Each pass: the nominal collections, with the ones of the variation in their place.

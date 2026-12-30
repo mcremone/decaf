@@ -26,3 +26,4 @@ shell
 .local
 .ipython
 .jupyter
+analysis/plots/

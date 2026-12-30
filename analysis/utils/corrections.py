@@ -477,6 +477,11 @@ class BTagCorrector:
             sf_DATA_MC = ak.unflatten(sf_flat, jetcounts)
 
             effi_DATA[wp] = sf_DATA_MC * effi_MC[wp]
+            # CHANGED with respect to the BTV example: an efficiency in data cannot be larger than 1.
+            # It comes out larger where the efficiency in simulation is 1, in a bin of the map with very few jets
+            # (seen in the diboson map, b jets at high pT), and the scale factor is above 1.
+            # A jet failing the tag in such a bin would get a negative probability.
+            effi_DATA[wp] = ak.where(effi_DATA[wp] > 1, 1, effi_DATA[wp])
 
         # Build per-jet factors for MC and DATA, then compute per-event product.
         # For N WPs ordered loosest (working_points[0]) to tightest (working_points[-1]):

@@ -5,7 +5,6 @@ import concurrent.futures
 import sys
 import os
 import rhalphalib as rl
-from rhalphalib import TransferFactorSample
 import numpy as np
 import pickle
 import gzip
@@ -97,7 +96,7 @@ def addBBLiteSyst(channel, epsilon=1e-5, effect_threshold=0.01, threshold=0, inc
     ntot, etot2 = np.zeros_like(first_sample._nominal), np.zeros_like(first_sample._sumw2)
     
     for sample in channel._samples.values():
-        if isinstance(sample, TransferFactorSample):
+        if isinstance(sample, rl.TransferFactorSample):
             ntot += sample._nominal_values
             etot2 += (sample._stat_unc*sample._nominal_values)**2
         elif isinstance(sample, rl.TemplateSample):
@@ -111,9 +110,9 @@ def addBBLiteSyst(channel, epsilon=1e-5, effect_threshold=0.01, threshold=0, inc
             continue
 
     for sample in channel._samples.values():
-        if not isinstance(sample, TransferFactorSample):
+        if not isinstance(sample, rl.TransferFactorSample):
             continue
-        channel._samples[sample.name] = TransferFactorSample(sample.name, 
+        channel._samples[sample.name] = rl.TransferFactorSample(sample.name, 
                                                              rl.Sample.BACKGROUND, 
                                                              sample.transferfactor, 
                                                              sample.dependentsample, 
@@ -255,17 +254,14 @@ def addSingleTopNormSyst(templ):
 def addTTbarNormSyst(templ):
     templ.setParamEffect(ttMC_norm, 1.1)
 
-def addHbbNormSyst(templ):
-    templ.setParamEffect(hbb_norm, 1.2)
-
 def addDibosonNormSyst(templ):
     templ.setParamEffect(vv_norm, 1.2)
 
 def addDrellYanNormSyst(templ):
-    templ.setParamEffect(zjetsMC_norm, 1.2)
+    templ.setParamEffect(zjets_norm, 1.2)
 
 def addWjetsNormSyst(templ):
-    templ.setParamEffect(wjetsMC_norm, 1.4)
+    templ.setParamEffect(wjets_norm, 1.4)
 
 #For Claude: I believe that we can add these ones at the bottom together with other lnN uncertainties, but we need to check
 def addMETTrigSyst(templ, year):
@@ -572,7 +568,7 @@ def model(year, mass, recoil, category):
         addBtagSyst(background, recoil, "TT", "tmcr", tmcr_ttMC, category, mass)
         
         tf, unc = makeTF(tmcr_ttMC, sr_ttMC)
-        tmcr_tt = TransferFactorSample(ch_name + "_tt", rl.Sample.BACKGROUND, tf, sr._samples[sr_tt.name], nominal_values=tmcr_ttMC._nominal, stat_unc=unc)
+        tmcr_tt = rl.TransferFactorSample(ch_name + "_tt", rl.Sample.BACKGROUND, tf, sr._samples[sr_tt.name], nominal_values=tmcr_ttMC._nominal, stat_unc=unc)
         tmcr.addSample(tmcr_tt)
 
     ###
@@ -709,7 +705,7 @@ def model(year, mass, recoil, category):
         addBtagSyst(background, recoil, "TT", "tecr", tecr_ttMC, category, mass)
     
         tf, unc = makeTF(tecr_ttMC, sr_ttMC)
-        tecr_tt = TransferFactorSample(ch_name + "_tt", rl.Sample.BACKGROUND, tf, sr._samples[sr_tt.name], nominal_values=tecr_ttMC._nominal, stat_unc=unc)
+        tecr_tt = rl.TransferFactorSample(ch_name + "_tt", rl.Sample.BACKGROUND, tf, sr._samples[sr_tt.name], nominal_values=tecr_ttMC._nominal, stat_unc=unc)
         tecr.addSample(tecr_tt)
 
     ###
@@ -863,17 +859,16 @@ if __name__ == "__main__":
     model_dict = {}
     nrecoil = len(recoil_binning) - 1
 
-    # Cross section uncertainties: one parameter per process, the same in the boosted and resolved categories
-    qcdpho_norm = rl.NuisanceParameter("qcdpho_norm" + year, "lnN")
-    qcde_norm = rl.NuisanceParameter("qcde_norm" + year, "lnN")
-    qcdmu_norm = rl.NuisanceParameter("qcdmu_norm" + year, "lnN")
-    qcdsig_norm = rl.NuisanceParameter("qcdsig_norm" + year, "lnN")
-    st_norm = rl.NuisanceParameter("st_norm" + year, "lnN")
-    ttMC_norm = rl.NuisanceParameter("tt_norm" + year, "lnN")
-    vv_norm = rl.NuisanceParameter("vv_norm" + year, "lnN")
-    hbb_norm = rl.NuisanceParameter("hbb_norm" + year, "lnN")
-    wjetsMC_norm = rl.NuisanceParameter("wjets_norm" + year, "lnN")
-    zjetsMC_norm = rl.NuisanceParameter("zjets_norm" + year, "lnN")
+    # Cross section uncertainties: one parameter per process, the same in the boosted and resolved categories and in every year
+    qcdpho_norm = rl.NuisanceParameter("qcdpho_norm", "lnN")
+    qcde_norm = rl.NuisanceParameter("qcde_norm", "lnN")
+    qcdmu_norm = rl.NuisanceParameter("qcdmu_norm", "lnN")
+    qcdsig_norm = rl.NuisanceParameter("qcdsig_norm", "lnN")
+    st_norm = rl.NuisanceParameter("st_norm", "lnN")
+    ttMC_norm = rl.NuisanceParameter("tt_norm", "lnN")
+    vv_norm = rl.NuisanceParameter("vv_norm", "lnN")
+    wjets_norm = rl.NuisanceParameter("wjets_norm", "lnN")
+    zjets_norm = rl.NuisanceParameter("zjets_norm", "lnN")
 
     for recoilbin in range(nrecoil):
              

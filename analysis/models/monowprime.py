@@ -19,11 +19,14 @@ import ROOT
 rl.util.install_roofit_helpers()
 rl.ParametericSample.PreferRooParametricHist = False
 
+#For Claude: mass and recoil binning need updating. Based in the plots you made we need separate mass binning for boosted and resolved
 mass_binning = [40., 50., 60., 70., 80., 90., 100., 120., 150., 180., 240., 300.,]
-#mass_binning = [40., 50., 60., 70., 80., 90., 100., 120., 160., 200., 300.,] 
 recoil_binning = [250., 310., 370., 470., 590., 3000.]
-category_map = {"pass": 1, "fail": 0}
 
+#For Claude: to check if the category map is correct
+category_map = {"boosted": 1, "resolved": 0}
+
+#For Claude: the `template` function needs updating. This one used to work with old coffea histograms. That being said the functionality should stay the same
 def template(dictionary, process, systematic, recoil, region, category, mass, min_value=1e-5, read_sumw2=False):
     histogram = dictionary[region].integrate("process", process)
     nominal, sumw2 = histogram.integrate("systematic", "nominal").values(sumw2=True)[()]
@@ -56,7 +59,8 @@ def remap_histograms(hists):
     bkg_hists = {}
     signal_hists = {}
     fakedata_map = OrderedDict()
-  
+
+    # For Claude: the mapping needs updating
     process = hist.Cat("process", "Process", sorting="placement")
     cats = ("process",)
     sig_map = OrderedDict()
@@ -79,7 +83,8 @@ def remap_histograms(hists):
     data_map["SingleElectron"] = ("SingleElectron",)
     data_map["SinglePhoton"] = ("SinglePhoton",)
     data_map["EGamma"] = ("EGamma",)
-    
+
+    # For Claude: the following block used to work with old coffea histograms, need updating
     for signal in hists['sig']['template'].identifiers('process'):
         if 'mhs' not in str(signal): continue
         sig_map[str(signal)] = (str(signal),)  ## signals
@@ -209,7 +214,8 @@ def addBBLiteSyst(channel, epsilon=1e-5, effect_threshold=0.01, threshold=0, inc
                     continue
                 print(sample._name, i, sample._nominal[i], effect_up[i], effect_down[i])
                 sample.setParamEffect(param, effect_up, effect_down)
-                
+
+#For Claude: this used to work for multiple year. We don't want to get rid of this though, we will most likely run multiple years soon
 def addBtagSyst(dictionary, recoil, process, region, templ, category, mass):
     btagUp = template(dictionary, process, "btagSFbc_correlatedUp", recoil, region, category, mass)[0]
     btagDown = template(dictionary, process, "btagSFbc_correlatedDown", recoil, region, category, mass)[0]
@@ -224,11 +230,13 @@ def addBtagSyst(dictionary, recoil, process, region, templ, category, mass):
     btagDown = template(dictionary, process, "btagSFlight_uncorrelatedDown", recoil, region, category, mass)[0]
     templ.setParamEffect(btagSFlight, btagUp, btagDown)
 
-def addDoubleBtagSyst(dictionary, recoil, process, region, templ, category, mass):
-    doublebtagUp = template(dictionary, process, 'doublebtagUp', recoil, region, category, mass)[0]
-    doublebtagDown = template(dictionary, process, 'doublebtagDown', recoil, region, category, mass)[0]
-    templ.setParamEffect(doublebtag, doublebtagUp, doublebtagDown)
+#For Claude: this is just a placeholder for the moment
+def addTopTagSyst(dictionary, recoil, process, region, templ, category, mass):
+    toptagUp = template(dictionary, process, 'toptagUp', recoil, region, category, mass)[0]
+    toptagDown = template(dictionary, process, 'toptagDown', recoil, region, category, mass)[0]
+    templ.setParamEffect(toptag, toptagUp, toptagDown)
 
+#For Claude: this must change to adapt to the new V+jets uncertainties
 def addVJetsSyst(dictionary, recoil, process, region, templ, category):
     def addSyst(dictionary, recoil, process, region, templ, category, syst, string):
         histogram = dictionary[region].integrate("process", process)
@@ -251,6 +259,7 @@ def addVJetsSyst(dictionary, recoil, process, region, templ, category):
     #addSyst(dictionary, recoil, process, region, templ, category, muF, "muF")
     #addSyst(dictionary, recoil, process, region, templ, category, muR, "muR")
 
+#For Claude: this must change with the new luminosity uncertainties and correlation scheme, if any
 def addLumiSyst(templ, year):
     vlumi={
         '2016': 1.01,
@@ -273,15 +282,19 @@ def addLumiSyst(templ, year):
 def addPileupSyst(templ):
     templ.setParamEffect(pu, 1.01)
 
+#For Claude: this must disappear, it's now included in the JEC uncertainty
 def addMETSyst(templ):
     templ.setParamEffect(met, 1.05)
 
+#For Claude: this must be adapted to the new JEC/JERSF uncertanities 
 def addJESSyst(templ):
     templ.setParamEffect(jes, 1.04)
-
+    
+#For Claude: this must be either updated or removed
 def addPrefiringSyst(templ, year):
     if '2018' not in year: templ.setParamEffect(prefiring, 1.01)
 
+#For Claude: all the 'Norm' uncertainties are uncertainties in the cross sections. Let's update using mono-jet numbers.
 def addSingleTopNormSyst(templ):
     templ.setParamEffect(st_norm, 1.1)
 
@@ -300,6 +313,7 @@ def addDrellYanNormSyst(templ):
 def addWjetsNormSyst(templ):
     templ.setParamEffect(wjetsMC_norm, 1.4)
 
+#For Claude: I believe that we can add these ones at the bottom together with other lnN uncertainties, but we need to check
 def addMETTrigSyst(templ, year):
     if '2016' in year:
         templ.setParamEffect(trig_met, 1.02)
@@ -334,6 +348,7 @@ def model(year, mass, recoil, category):
     # Add data distribution to the channel
     ###
 
+    #For Claude: let's use fake data for all categories (i.e. "boosted" and "resolved")
     if category == 'pass' and options.fakedata:
         dataTemplate = template(data, "FakeData", "data", recoil, "sr", category, mass)
     else:
@@ -341,23 +356,8 @@ def model(year, mass, recoil, category):
     sr.setObservation(dataTemplate)
 
     ###
-    # Other MC-driven processes
+    # MC-driven processes
     ###
-    
-    if iswjetsMC: 
-        sr_wjetsTemplate = template(background, "W+jets", "nominal", recoil, "sr", category, mass, read_sumw2=True)
-        sr_wjets = rl.TemplateSample( "sr" + model_id + "_wjetsMC", rl.Sample.BACKGROUND, sr_wjetsTemplate)
-        addLumiSyst(sr_wjets, year)
-        addPileupSyst(sr_wjets)
-        addPrefiringSyst(sr_wjets, year)
-        addMETSyst(sr_wjets)
-        addJESSyst(sr_wjets)
-        addMETTrigSyst(sr_wjets, year)
-        sr_wjets.setParamEffect(veto_tau, nveto_tau)
-        addWjetsNormSyst(sr_wjets)
-        addBtagSyst(background, recoil, "W+jets", "sr", sr_wjets, category, mass)
-        addVJetsSyst(background, recoil, "W+jets", "sr", sr_wjets, category)
-        sr.addSample(sr_wjets)
 
     if isttMC: 
         sr_ttTemplate = template(background, "TT", "nominal", recoil, "sr", category, mass, read_sumw2=True)
@@ -372,7 +372,21 @@ def model(year, mass, recoil, category):
         addTTbarNormSyst(sr_tt)
         addBtagSyst(background, recoil, "TT", "sr", sr_tt, category, mass)
         sr.addSample(sr_tt)
-    
+        
+    sr_wjetsTemplate = template(background, "W+jets", "nominal", recoil, "sr", category, mass, read_sumw2=True)
+    sr_wjets = rl.TemplateSample( "sr" + model_id + "_wjetsMC", rl.Sample.BACKGROUND, sr_wjetsTemplate)
+    addLumiSyst(sr_wjets, year)
+    addPileupSyst(sr_wjets)
+    addPrefiringSyst(sr_wjets, year)
+    addMETSyst(sr_wjets)
+    addJESSyst(sr_wjets)
+    addMETTrigSyst(sr_wjets, year)
+    sr_wjets.setParamEffect(veto_tau, nveto_tau)
+    addWjetsNormSyst(sr_wjets)
+    addBtagSyst(background, recoil, "W+jets", "sr", sr_wjets, category, mass)
+    addVJetsSyst(background, recoil, "W+jets", "sr", sr_wjets, category)
+    sr.addSample(sr_wjets)
+
     sr_stTemplate = template(background, "ST", "nominal", recoil, "sr", category, mass, read_sumw2=True)
     sr_st = rl.TemplateSample(ch_name + "_stMC", rl.Sample.BACKGROUND, sr_stTemplate)
     addLumiSyst(sr_st, year)
@@ -459,396 +473,34 @@ def model(year, mass, recoil, category):
         sr_ttBinYields = np.array([rl.IndependentParameter(ch_name + "_tt_mu"+str(b), sr_ttTemplate[0][b], 1e-5, sr_ttTemplate[0].max()*2) for b in range(len(sr_ttTemplate[0]))])
         sr_tt = rl.ParametericSample(ch_name + "_tt", rl.Sample.BACKGROUND, sr_ttObservable, sr_ttBinYields)
         sr.addSample(sr_tt)
-    
-    ###
-    # Z(->nunu)+jets data-driven model
-    ###
-
-    if category == "pass":
-        sr_zjets = sr_zjetsPass
-    else:
-        sr_zjets = sr_zjetsFail
-    sr.addSample(sr_zjets)
-
-    ###
-    # W(->lnu)+jets data-driven model
-    ###
-
-    if not iswjetsMC:
-        if category == "pass":
-            sr_wjets = sr_wjetsPass
-            sr_wjetsMC = sr_wjetsMCPass
-        else:
-            sr_wjets = sr_wjetsFail
-            sr_wjetsMC = sr_wjetsMCFail
-    sr.addSample(sr_wjets)
 
     ###
     # Signal
     ###
 
-    if category=="pass": 
-        for s in signal["sr"].identifiers("process"):
-            sr_signalTemplate = template(signal, s, "nominal", recoil, "sr", category, mass, read_sumw2=True)
-            sr_signal = rl.TemplateSample(ch_name + "_" + str(s), rl.Sample.SIGNAL, sr_signalTemplate)
-            addLumiSyst(sr_signal, year)
-            addPileupSyst(sr_signal)
-            addPrefiringSyst(sr_signal, year)
-            addMETSyst(sr_signal)
-            addJESSyst(sr_signal)
-            addMETTrigSyst(sr_signal, year)
-            sr_signal.setParamEffect(veto_tau, nveto_tau)
-            addBtagSyst(signal, recoil, str(s), "sr", sr_signal, category, mass)
-            addDoubleBtagSyst(signal, recoil, str(s), "sr", sr_signal, category, mass)
-            sr.addSample(sr_signal)
+    
+    for s in signal["sr"].identifiers("process"):
+        sr_signalTemplate = template(signal, s, "nominal", recoil, "sr", category, mass, read_sumw2=True)
+        sr_signal = rl.TemplateSample(ch_name + "_" + str(s), rl.Sample.SIGNAL, sr_signalTemplate)
+        addLumiSyst(sr_signal, year)
+        addPileupSyst(sr_signal)
+        addPrefiringSyst(sr_signal, year)
+        addMETSyst(sr_signal)
+        addJESSyst(sr_signal)
+        addMETTrigSyst(sr_signal, year)
+        sr_signal.setParamEffect(veto_tau, nveto_tau)
+        addBtagSyst(signal, recoil, str(s), "sr", sr_signal, category, mass)
+        addDoubleBtagSyst(signal, recoil, str(s), "sr", sr_signal, category, mass)
+        sr.addSample(sr_signal)
 
     ###
     # End of SR
     ###
 
     ###
-    ###
-    # Single muon W control region
-    ###
-    ###
-
-    ch_name = "wmcr" + model_id
-    wmcr = rl.Channel(ch_name)
-    model.addChannel(wmcr)
-
-    ###
-    # Add data distribution to the channel
-    ###
-
-    dataTemplate = template(data, "JetMET", "data", recoil, "wmcr", category, mass)
-    wmcr.setObservation(dataTemplate)
-
-    
-    ###
-    # Other MC-driven processes
-    ###
-
-    if iswjetsMC:
-        wmcr_wjetsTemplate = template(background, "W+jets", "nominal", recoil, "wmcr", category, mass, read_sumw2=True)
-        wmcr_wjets = rl.TemplateSample("wmcr" + model_id + "_wjetsMC", rl.Sample.BACKGROUND, wmcr_wjetsTemplate)
-        addLumiSyst(wmcr_wjets, year)
-        addPileupSyst(wmcr_wjets)
-        addPrefiringSyst(wmcr_wjets, year)
-        addJESSyst(wmcr_wjets)
-        addMETTrigSyst(wmcr_wjets, year)
-        wmcr_wjets.setParamEffect(veto_tau, nveto_tau)
-        addWjetsNormSyst(wmcr_wjets)
-        wmcr_wjets.setParamEffect(id_mu, nlepton)
-        wmcr_wjets.setParamEffect(iso_mu, nlepton)
-        addBtagSyst(background, recoil, "W+jets", "wmcr", wmcr_wjets, category, mass)
-        addVJetsSyst(background, recoil, "W+jets", "wmcr", wmcr_wjets, category)
-        wmcr.addSample(wmcr_wjets)
-
-    if isttMC: 
-        wmcr_ttTemplate = template(background, "TT", "nominal", recoil, "wmcr", category, mass, read_sumw2=True)
-        wmcr_tt = rl.TemplateSample( "wmcr" + model_id + "_ttMC", rl.Sample.BACKGROUND, wmcr_ttTemplate)
-        addLumiSyst(wmcr_tt, year)
-        addPileupSyst(wmcr_tt)
-        addPrefiringSyst(wmcr_tt, year)
-        addJESSyst(wmcr_tt)
-        addMETTrigSyst(wmcr_tt, year)
-        wmcr_tt.setParamEffect(veto_tau, nveto_tau)
-        wmcr_tt.setParamEffect(id_mu, nlepton)
-        wmcr_tt.setParamEffect(iso_mu, nlepton)
-        addTTbarNormSyst(wmcr_tt)
-        addBtagSyst(background, recoil, "TT", "wmcr", wmcr_tt, category, mass)
-        wmcr.addSample(wmcr_tt)
-                    
-    wmcr_stTemplate = template(background, "ST", "nominal", recoil, "wmcr", category, mass, read_sumw2=True)
-    wmcr_st = rl.TemplateSample(ch_name + "_stMC", rl.Sample.BACKGROUND, wmcr_stTemplate)
-    addLumiSyst(wmcr_st, year)
-    addPileupSyst(wmcr_st)
-    addPrefiringSyst(wmcr_st, year)
-    addJESSyst(wmcr_st)
-    addMETTrigSyst(wmcr_st, year)
-    wmcr_st.setParamEffect(veto_tau, nveto_tau)
-    addSingleTopNormSyst(wmcr_st)
-    wmcr_st.setParamEffect(id_mu, nlepton)
-    wmcr_st.setParamEffect(iso_mu, nlepton)
-    addBtagSyst(background, recoilbin, "ST", "wmcr", wmcr_st, category, mass)
-    wmcr.addSample(wmcr_st)
-
-    wmcr_dyjetsTemplate = template(background, "DY+jets", "nominal", recoil, "wmcr", category, mass, read_sumw2=True)
-    wmcr_dyjets = rl.TemplateSample(ch_name + "_dyjetsMC", rl.Sample.BACKGROUND, wmcr_dyjetsTemplate)
-    addLumiSyst(wmcr_dyjets, year)
-    addPileupSyst(wmcr_dyjets)
-    addPrefiringSyst(wmcr_dyjets, year)
-    addJESSyst(wmcr_dyjets)
-    addMETTrigSyst(wmcr_dyjets, year)
-    wmcr_dyjets.setParamEffect(veto_tau, nveto_tau)
-    addDrellYanNormSyst(wmcr_dyjets)
-    wmcr_dyjets.setParamEffect(id_mu, nlepton)
-    wmcr_dyjets.setParamEffect(iso_mu, nlepton)
-    addBtagSyst(background, recoilbin, "DY+jets", "wmcr", wmcr_dyjets, category, mass)
-    addVJetsSyst(background, recoil, "DY+jets", "wmcr", wmcr_dyjets, category)
-    wmcr.addSample(wmcr_dyjets)
-
-    wmcr_vvTemplate = template(background, "VV", "nominal", recoil, "wmcr", category, mass, read_sumw2=True)
-    wmcr_vv = rl.TemplateSample(ch_name + "_vvMC", rl.Sample.BACKGROUND, wmcr_vvTemplate)
-    addLumiSyst(wmcr_vv, year)
-    addPileupSyst(wmcr_vv)
-    addPrefiringSyst(wmcr_vv, year)
-    addJESSyst(wmcr_vv)
-    addMETTrigSyst(wmcr_vv, year)
-    wmcr_vv.setParamEffect(veto_tau, nveto_tau)
-    addDibosonNormSyst(wmcr_vv)
-    wmcr_vv.setParamEffect(id_mu, nlepton)
-    wmcr_vv.setParamEffect(iso_mu, nlepton)
-    addBtagSyst(background, recoilbin, "VV", "wmcr", wmcr_vv, category, mass)
-    wmcr.addSample(wmcr_vv)
-
-    wmcr_hbbTemplate = template(background, "Hbb", "nominal", recoil, "wmcr", category, mass, read_sumw2=True)
-    wmcr_hbb = rl.TemplateSample(ch_name + "_hbbMC", rl.Sample.BACKGROUND, wmcr_hbbTemplate)
-    addLumiSyst(wmcr_hbb, year)
-    addPileupSyst(wmcr_hbb)
-    addPrefiringSyst(wmcr_hbb, year)
-    addJESSyst(wmcr_hbb)
-    addMETTrigSyst(wmcr_hbb, year)
-    wmcr_hbb.setParamEffect(veto_tau, nveto_tau)
-    addHbbNormSyst(wmcr_hbb)
-    wmcr_hbb.setParamEffect(id_mu, nlepton)
-    wmcr_hbb.setParamEffect(iso_mu, nlepton)
-    addBtagSyst(background, recoilbin, "Hbb", "wmcr", wmcr_hbb, category, mass)
-    wmcr.addSample(wmcr_hbb)
-
-    wmcr_qcdTemplate = template(background, "QCD", "nominal", recoil, "wmcr", category, mass, read_sumw2=True)
-    wmcr_qcd = rl.TemplateSample(ch_name + "_qcdMC", rl.Sample.BACKGROUND, wmcr_qcdTemplate)
-    addLumiSyst(wmcr_qcd, year)
-    addPileupSyst(wmcr_qcd)
-    addPrefiringSyst(wmcr_qcd, year)
-    addJESSyst(wmcr_qcd)
-    addMETTrigSyst(wmcr_qcd, year)
-    wmcr_qcd.setParamEffect(veto_tau, nveto_tau)
-    wmcr_qcd.setParamEffect(qcdmu_norm, nqcd_norm)
-    wmcr_qcd.setParamEffect(id_mu, nlepton)
-    wmcr_qcd.setParamEffect(iso_mu, nlepton)
-    addBtagSyst(background, recoilbin, "QCD", "wmcr", wmcr_qcd, category, mass)
-    wmcr.addSample(wmcr_qcd)
-
-    ###
-    # Add BB-lite
-    ###
-
-    addBBliteSyst(wmcr)
-
-    ###
-    # W(->lnu)+jets data-driven model
-    ###
-
-    if not iswjetsMC:
-        wmcr_wjetsTemplate = template(background, "W+jets", "nominal", recoil, "wmcr", category, mass, min_value=1., read_sumw2=True)
-        wmcr_wjetsMC = rl.TemplateSample("wmcr" + model_id + "_wjetsMC", rl.Sample.BACKGROUND, wmcr_wjetsTemplate)
-        addMETTrigSyst(wmcr_wjetsMC, year)
-        wmcr_wjetsMC.setParamEffect(id_mu, nlepton)
-        wmcr_wjetsMC.setParamEffect(iso_mu, nlepton)
-        addVJetsSyst(background, recoil, "W+jets", "wmcr", wmcr_wjetsMC, category)
-        
-        wmcr_wjetsTransferFactor = makeTF(wmcr_wjetsMC, sr_wjetsMC)
-        wmcr_wjets = rl.TransferFactorSample(ch_name + "_wjets", rl.Sample.BACKGROUND, wmcr_wjetsTransferFactor, sr_wjets)
-        wmcr.addSample(wmcr_wjets)
-
-    ###
-    # top-antitop data-driven model
-    ###
-
-    if not isttMC:
-        wmcr_ttTemplate = template(background, "TT", "nominal", recoil, "wmcr", category, mass, min_value=1., read_sumw2=True)
-        wmcr_ttMC = rl.TemplateSample( "wmcr" + model_id + "_ttMC", rl.Sample.BACKGROUND, wmcr_ttTemplate)
-        addMETTrigSyst(wmcr_ttMC, year)
-        wmcr_ttMC.setParamEffect(id_mu, nlepton)
-        wmcr_ttMC.setParamEffect(iso_mu, nlepton)
-        addBtagSyst(background, recoil, "TT", "wmcr", wmcr_ttMC, category, mass)
-
-        wmcr_ttTransferFactor = makeTF(wmcr_ttMC, sr_ttMC)
-        wmcr_tt = rl.TransferFactorSample(ch_name + "_tt", rl.Sample.BACKGROUND, wmcr_ttTransferFactor, sr_tt)
-        wmcr.addSample(wmcr_tt)
-    
-    ###
-    # End of single muon W control region
-    ###
-
-    ###
-    ###
-    # Single electron W control region
-    ###
-    ###
-
-    ch_name = "wecr" + model_id
-    wecr = rl.Channel(ch_name)
-    model.addChannel(wecr)
-
-    ###
-    # Add data distribution to the channel
-    ###
-
-    if year == "2018":
-        dataTemplate = template(data, "EGamma", "data", recoil, "wecr", category, mass)
-    else:
-        dataTemplate = template(data, "SingleElectron", "data", recoil, "wecr", category, mass)
-    wecr.setObservation(dataTemplate)
-    
-    ###
-    # Other MC-driven processes
-    ###
-
-    if iswjetsMC:
-        wecr_wjetsTemplate = template(background, "W+jets", "nominal", recoil, "wecr", category, mass, read_sumw2=True)
-        wecr_wjets = rl.TemplateSample("wecr" + model_id + "_wjetsMC", rl.Sample.BACKGROUND, wecr_wjetsTemplate)
-        addLumiSyst(wecr_wjets, year)
-        addPileupSyst(wecr_wjets)
-        addPrefiringSyst(wecr_wjets, year)
-        addJESSyst(wecr_wjets)
-        addEleIDSyst(wecr_wjets, year)
-        wecr_wjets.setParamEffect(veto_tau, nveto_tau)
-        addWjetsNormSyst(wecr_wjets)
-        wecr_wjets.setParamEffect(id_e, nlepton)
-        wecr_wjets.setParamEffect(reco_e, nlepton)
-        addBtagSyst(background, recoil, "W+jets", "wecr", wecr_wjets, category, mass)
-        addVJetsSyst(background, recoil, "W+jets", "wecr", wecr_wjets, category)
-        wecr.addSample(wecr_wjets)
-
-    if isttMC: 
-        wecr_ttTemplate = template(background, "TT", "nominal", recoil, "wecr", category, mass, read_sumw2=True)
-        wecr_tt = rl.TemplateSample("wecr" + model_id + "_ttMC", rl.Sample.BACKGROUND, wecr_ttTemplate)
-        addLumiSyst(wecr_tt, year)
-        addPileupSyst(wecr_tt)
-        addPrefiringSyst(wecr_tt, year)
-        addJESSyst(wecr_tt)
-        wecr_tt.setParamEffect(trig_e, ntrig_e)
-        wecr_tt.setParamEffect(veto_tau, nveto_tau)
-        addEleIDSyst(wecr_tt, year)
-        wecr_tt.setParamEffect(reco_e, nlepton)
-        addTTbarNormSyst(wecr_tt)
-        addBtagSyst(background, recoil, "TT", "wecr", wecr_tt, category, mass)
-        wecr.addSample(wecr_tt)
-
-    wecr_stTemplate = template(background, "ST", "nominal", recoil, "wecr", category, mass, read_sumw2=True)
-    wecr_st = rl.TemplateSample(ch_name + "_stMC", rl.Sample.BACKGROUND, wecr_stTemplate)
-    addLumiSyst(wecr_st, year)
-    addPileupSyst(wecr_st)
-    addPrefiringSyst(wecr_st, year)
-    addJESSyst(wecr_st)
-    wecr_st.setParamEffect(trig_e, ntrig_e)
-    wecr_st.setParamEffect(veto_tau, nveto_tau)
-    addSingleTopNormSyst(wecr_st)
-    addEleIDSyst(wecr_st, year)
-    wecr_st.setParamEffect(reco_e, nlepton)
-    addBtagSyst(background, recoilbin, "ST", "wecr", wecr_st, category, mass)
-    wecr.addSample(wecr_st)
-
-    wecr_dyjetsTemplate = template(background, "DY+jets", "nominal", recoil, "wecr", category, mass, read_sumw2=True)
-    wecr_dyjets = rl.TemplateSample(ch_name + "_dyjetsMC", rl.Sample.BACKGROUND, wecr_dyjetsTemplate)
-    addLumiSyst(wecr_dyjets, year)
-    addPileupSyst(wecr_dyjets)
-    addPrefiringSyst(wecr_dyjets, year)
-    addJESSyst(wecr_dyjets)
-    wecr_dyjets.setParamEffect(trig_e, ntrig_e)
-    wecr_dyjets.setParamEffect(veto_tau, nveto_tau)
-    addDrellYanNormSyst(wecr_dyjets)
-    addEleIDSyst(wecr_dyjets, year)
-    wecr_dyjets.setParamEffect(reco_e, nlepton)
-    addBtagSyst(background, recoilbin, "DY+jets", "wecr", wecr_dyjets, category, mass)
-    addVJetsSyst(background, recoil, "DY+jets", "wecr", wecr_dyjets, category)
-    wecr.addSample(wecr_dyjets)
-
-    wecr_vvTemplate = template(background, "VV", "nominal", recoil, "wecr", category, mass, read_sumw2=True)
-    wecr_vv = rl.TemplateSample(ch_name + "_vvMC", rl.Sample.BACKGROUND, wecr_vvTemplate)
-    addLumiSyst(wecr_vv, year)
-    addPileupSyst(wecr_vv)
-    addPrefiringSyst(wecr_vv, year)
-    addJESSyst(wecr_vv)
-    wecr_vv.setParamEffect(trig_e, ntrig_e)
-    wecr_vv.setParamEffect(veto_tau, nveto_tau)
-    addDibosonNormSyst(wecr_vv)
-    addEleIDSyst(wecr_vv, year)
-    wecr_vv.setParamEffect(reco_e, nlepton)
-    addBtagSyst(background, recoilbin, "VV", "wecr", wecr_vv, category, mass)
-    wecr.addSample(wecr_vv)
-
-    wecr_hbbTemplate = template(background, "Hbb", "nominal", recoil, "wecr", category, mass, read_sumw2=True)
-    wecr_hbb = rl.TemplateSample(ch_name + "_hbbMC", rl.Sample.BACKGROUND, wecr_hbbTemplate)
-    addLumiSyst(wecr_hbb, year)
-    addPileupSyst(wecr_hbb)
-    addPrefiringSyst(wecr_hbb, year)
-    addJESSyst(wecr_hbb)
-    wecr_hbb.setParamEffect(trig_e, ntrig_e)
-    wecr_hbb.setParamEffect(veto_tau, nveto_tau)
-    addHbbNormSyst(wecr_hbb)
-    addEleIDSyst(wecr_hbb, year)
-    wecr_hbb.setParamEffect(reco_e, nlepton)
-    addBtagSyst(background, recoilbin, "Hbb", "wecr", wecr_hbb, category, mass)
-    wecr.addSample(wecr_hbb)
-
-    wecr_qcdTemplate = template(background, "QCD", "nominal", recoil, "wecr", category, mass, read_sumw2=True)
-    wecr_qcd = rl.TemplateSample(ch_name + "_qcdMC", rl.Sample.BACKGROUND, wecr_qcdTemplate)
-    addLumiSyst(wecr_qcd, year)
-    addPileupSyst(wecr_qcd)
-    addPrefiringSyst(wecr_qcd, year)
-    addJESSyst(wecr_qcd)
-    wecr_qcd.setParamEffect(trig_e, ntrig_e)
-    wecr_qcd.setParamEffect(veto_tau, nveto_tau)
-    wecr_qcd.setParamEffect(qcde_norm, nqcd_norm)
-    addEleIDSyst(wecr_qcd, year)
-    wecr_qcd.setParamEffect(reco_e, nlepton)
-    addBtagSyst(background, recoilbin, "QCD", "wecr", wecr_qcd, category, mass)
-    wecr.addSample(wecr_qcd)
-
-
-    ###
-    # Add BB-lite
-    ###
-
-    addBBliteSyst(wecr)
-
-    ###
-    # W(->lnu)+jets data-driven model
-    ###
-
-    if not iswjetsMC:
-        wecr_wjetsTemplate = template(background, "W+jets", "nominal", recoil, "wecr", category, mass, min_value=1., read_sumw2=True)
-        wecr_wjetsMC = rl.TemplateSample("wecr" + model_id + "_wjetsMC", rl.Sample.BACKGROUND, wecr_wjetsTemplate)
-        wecr_wjetsMC.setParamEffect(trig_e, ntrig_e)
-        addEleIDSyst(wecr_wjetsMC, year)
-        wecr_wjetsMC.setParamEffect(reco_e, nlepton)
-        addVJetsSyst(background, recoil, "W+jets", "wecr", wecr_wjetsMC, category)
-
-        wecr_wjetsTransferFactor = makeTF(wecr_wjetsMC, sr_wjetsMC)
-        wecr_wjets = rl.TransferFactorSample( ch_name + "_wjets", rl.Sample.BACKGROUND, wecr_wjetsTransferFactor, sr_wjets)
-        wecr.addSample(wecr_wjets)
-        
-
-    ###
-    # top-antitop data-driven model
-    ###
-
-    if not isttMC: 
-        wecr_ttTemplate = template(background, "TT", "nominal", recoil, "wecr", category, mass, min_value=1., read_sumw2=True)
-        wecr_ttMC = rl.TemplateSample("wecr" + model_id + "_ttMC", rl.Sample.BACKGROUND, wecr_ttTemplate)
-        wecr_ttMC.setParamEffect(trig_e, ntrig_e)
-        addEleIDSyst(wecr_ttMC, year)
-        wecr_ttMC.setParamEffect(reco_e, nlepton)
-        addBtagSyst(background, recoil, "TT", "wecr", wecr_ttMC, category, mass)
-
-        wecr_ttTransferFactor = makeTF(wecr_ttMC, sr_ttMC)
-        wecr_tt = rl.TransferFactorSample( ch_name + "_tt", rl.Sample.BACKGROUND, wecr_ttTransferFactor, sr_tt)
-        wecr.addSample(wecr_tt)
-
-
-    ###
-    # End of single electron W control region
-    ###
-
-    if category=="fail": return model
-
-    ###
-    ###
+    ##
     # Single muon top control region
-    ###
+    ##
     ###
 
     ch_name = "tmcr" + model_id
@@ -863,7 +515,7 @@ def model(year, mass, recoil, category):
     tmcr.setObservation(dataTemplate)
     
     ###
-    # Other MC-driven processes
+    # MC-driven processes
     ###
 
     if isttMC:
@@ -984,7 +636,7 @@ def model(year, mass, recoil, category):
         tmcr_ttMC.setParamEffect(id_mu, nlepton)
         tmcr_ttMC.setParamEffect(iso_mu, nlepton)
         addBtagSyst(background, recoil, "TT", "tmcr", tmcr_ttMC, category, mass)
-
+        
         tmcr_ttTransferFactor = makeTF(tmcr_ttMC, sr_ttMC)
         tmcr_tt = rl.TransferFactorSample(ch_name + "_tt", rl.Sample.BACKGROUND, tmcr_ttTransferFactor, sr_tt)  
         tmcr.addSample(tmcr_tt)
@@ -1009,6 +661,7 @@ def model(year, mass, recoil, category):
     # Add data distribution to the channel
     ###
 
+    #For Claude: there is no different dataset name per year anymore
     if year == "2018":
         dataTemplate = template(data, "EGamma", "data", recoil, "tecr", category, mass)
     else:
@@ -1016,7 +669,7 @@ def model(year, mass, recoil, category):
     tecr.setObservation(dataTemplate)
     
     ###
-    # Other MC-driven processes
+    # MC-driven processes
     ###
 
     if isttMC:
@@ -1033,7 +686,7 @@ def model(year, mass, recoil, category):
         tecr_tt.setParamEffect(reco_e, nlepton)
         addBtagSyst(background, recoil, "TT", "tecr", tecr_tt, category, mass)
         tecr.addSample(tecr_tt)
-
+        
     tecr_wjetsTemplate = template(background, "W+jets", "nominal", recoil, "tecr", category, mass, read_sumw2=True)
     tecr_wjets = rl.TemplateSample(ch_name + "_wjetsMC", rl.Sample.BACKGROUND, tecr_wjetsTemplate)
     addLumiSyst(tecr_wjets, year)
@@ -1137,7 +790,7 @@ def model(year, mass, recoil, category):
         addEleIDSyst(tecr_ttMC, year)
         tecr_ttMC.setParamEffect(reco_e, nlepton)
         addBtagSyst(background, recoil, "TT", "tecr", tecr_ttMC, category, mass)
-
+    
         tecr_ttTransferFactor = makeTF(tecr_ttMC, sr_ttMC)
         tecr_tt = rl.TransferFactorSample(ch_name + "_tt", rl.Sample.BACKGROUND, tecr_ttTransferFactor, sr_tt)
         tecr.addSample(tecr_tt)
@@ -1159,174 +812,8 @@ if __name__ == "__main__":
     (options, args) = parser.parse_args()
     year = options.year
     mass = options.mass
-
-    #####
-    ###
-    # Preparing Rhalphabeth
-    ###
-    #####
-
-    ###
-    # Extract histograms from input file and remap
-    ###
-
-    hists = load("hists/darkhiggs" + year + ".scaled")
-    hists = remap_histograms(hists)
-
-    ###
-    # Preparing histograms for Rhalphabeth
-    ###
-
-    background = {}
-    for r in hists["bkg"]["template"].identifiers("region"):
-        background[str(r)] = hists["bkg"]["template"].integrate("region", r)
     
-    ###
-    # Establishing 2D binning
-    ###
-    
-    recoilbins = np.array(recoil_binning)
-    nrecoil = len(recoilbins) - 1
-    msdbins = np.array(mass_binning)
-    msd = rl.Observable('fjmass', msdbins)
-    # here we derive these all at once with 2D array
-    ptpts, msdpts = np.meshgrid(recoilbins[:-1] + 0.3 * np.diff(recoilbins), msdbins[:-1] + 0.5 * np.diff(msdbins), indexing='ij')
-    recoilscaled = (ptpts - recoil_binning[0]) / (recoil_binning[-1] - recoil_binning[0])
-    msdscaled = (msdpts - mass_binning[0]) / (mass_binning[-1] - mass_binning[0])
-
-    ###
-    # Calculating average pass-to-fail ratio
-    ###
-    
-    def efficiency(pass_templ, fail_templ, qcdmodel):
-        qcdpass, qcdfail = 0., 0.
-        for recoilbin in range(nrecoil):
-            failCh = rl.Channel("recoilbin%d%s" % (recoilbin, 'fail'))
-            passCh = rl.Channel("recoilbin%d%s" % (recoilbin, 'pass'))
-            qcdmodel.addChannel(failCh)
-            qcdmodel.addChannel(passCh)
-            failCh.setObservation(fail_templ[recoilbin])
-            passCh.setObservation(pass_templ[recoilbin])
-            qcdfail += failCh.getObservation().sum()
-            qcdpass += passCh.getObservation().sum()
-            '''
-            try:
-                qcdfail = np.append(qcdfail, [failCh.getObservation()], axis = 0)
-                qcdpass = np.append(qcdpass, [passCh.getObservation()], axis = 0)
-            except:
-                qcdfail = np.array([failCh.getObservation()])
-                qcdpass = np.array([passCh.getObservation()])
-            ''' 
-
-        return qcdpass / qcdfail
-
-    ###
-    # Creating first Bernstein polynomial that represents the MC pass-to-fail ratio
-    # Incorporates the dependence on mass/recoil (residual tagger correlation, HF fraction)
-    # Includes statistical uncertainty by fitting the by-by-bin MC pass-to-fail ratio
-    ###
-
-    zjetspass_templ = []
-    zjetsfail_templ = []
-    for recoilbin in range(nrecoil):
-        zjetspass_templ.append(template(background, "Z+jets", "nominal", recoilbin, "sr", "pass", ""))
-        zjetsfail_templ.append(template(background, "Z+jets", "nominal", recoilbin, "sr", "fail", ""))
-
-    zjetsmodel = rl.Model("zjetsmodel")
-    zjetseff = efficiency(zjetspass_templ, zjetsfail_templ, zjetsmodel)
-    tf_MCtemplZ = rl.BernsteinPoly("tf_MCtemplZ"+year, (1, 1), ['recoil', 'fjmass'], limits=(1e-5, 10))
-    tf_MCtemplZ_params = zjetseff * tf_MCtemplZ(recoilscaled, msdscaled)
-
-    wjetspass_templ = []
-    wjetsfail_templ = []
-    for recoilbin in range(nrecoil):
-        wjetspass_templ.append(template(background, "W+jets", "nominal", recoilbin, "sr", "pass", ""))
-        wjetsfail_templ.append(template(background, "W+jets", "nominal", recoilbin, "sr", "fail", ""))
-
-    wjetsmodel = rl.Model("wjetsmodel")
-    wjetseff = efficiency(wjetspass_templ, wjetsfail_templ, wjetsmodel)
-    tf_MCtemplW = rl.BernsteinPoly("tf_MCtemplW"+year, (1, 1), ['recoil', 'fjmass'], limits=(1e-5, 10))
-    tf_MCtemplW_params = wjetseff * tf_MCtemplW(recoilscaled, msdscaled)
-    
-    ###
-    # Prepare model for the MC ratio fit
-    ##
-
-    def rhalphabeth(pass_templ, fail_templ, qcdmodel, tf_MCtempl_params):
-
-        for recoilbin in range(nrecoil):
-            failCh = qcdmodel['recoilbin%dfail' % recoilbin]
-            passCh = qcdmodel['recoilbin%dpass' % recoilbin]
-            failObs = failCh.getObservation()
-            qcdparams = np.array([rl.IndependentParameter('qcdparam_ptbin%d_msdbin%d' % (recoilbin, i), 0) for i in range(msd.nbins)])
-            sigmascale = 10.
-            scaledparams = failObs * (1 + sigmascale/np.maximum(1., np.sqrt(failObs)))**qcdparams
-            fail_qcd = rl.ParametericSample('recoilbin'+str(recoilbin)+'fail_'+qcdmodel.name, rl.Sample.BACKGROUND, msd, scaledparams)
-            failCh.addSample(fail_qcd)
-            pass_qcd = rl.TransferFactorSample('recoilbin'+str(recoilbin)+'pass_'+qcdmodel.name, rl.Sample.BACKGROUND, tf_MCtempl_params[recoilbin, :], fail_qcd)
-            passCh.addSample(pass_qcd)
-
-        return qcdmodel
-
-    zjetsmodel = rhalphabeth(zjetspass_templ, zjetsfail_templ, zjetsmodel, tf_MCtemplZ_params)
-    wjetsmodel = rhalphabeth(wjetspass_templ, wjetsfail_templ, wjetsmodel, tf_MCtemplW_params)
-    
-    ###
-    # Perform the fit to the bin-by-bin MC ratio
-    ###
-
-    def fit(model):
-        qcdfit_ws = ROOT.RooWorkspace('qcdfit_ws')
-        simpdf, obs = model.renderRoofit(qcdfit_ws)
-        qcdfit = simpdf.fitTo(obs,
-                            ROOT.RooFit.Extended(True),
-                            ROOT.RooFit.SumW2Error(True),
-                            ROOT.RooFit.Strategy(2),
-                            ROOT.RooFit.Save(),
-                            ROOT.RooFit.Minimizer('Minuit2', 'migrad'),
-                            ROOT.RooFit.PrintLevel(-1),
-                            )
-        qcdfit_ws.add(qcdfit)
-        #if "pytest" not in sys.modules:
-        #    qcdfit_ws.writeToFile(os.path.join(str(tmpdir), 'testModel_qcdfit.root'))
-        if qcdfit.status() != 0:
-            raise RuntimeError('Could not fit qcd')
-
-        return qcdfit
-
-    zjetsfit = fit(zjetsmodel)
-    wjetsfit = fit(wjetsmodel)
-
-    ###
-    # Use the post-fit values of the Bernstein polynomial coefficients
-    ###
-    
-    def shape(fit, tf_MCtempl):
-        param_names = [p.name for p in tf_MCtempl.parameters.reshape(-1)]
-        decoVector = rl.DecorrelatedNuisanceVector.fromRooFitResult(tf_MCtempl.name + '_deco', fit, param_names)
-        tf_MCtempl.parameters = decoVector.correlated_params.reshape(tf_MCtempl.parameters.shape)
-        tf_MCtempl_params_final = tf_MCtempl(recoilscaled, msdscaled)
-
-        return tf_MCtempl_params_final
-
-    tf_MCtemplW_params_final = shape(wjetsfit, tf_MCtemplW)
-    tf_MCtemplZ_params_final = shape(zjetsfit, tf_MCtemplZ)
-    
-    ###
-    # Create Bernstein polynomials that represent the correction to the MC ratio
-    ###
-    
-    tf_dataResidualW = rl.BernsteinPoly("tf_dataResidualW"+year, (0, 1), ['recoil', 'fjmass'], limits=(1e-5, 10))
-    tf_dataResidualW_params = tf_dataResidualW(recoilscaled, msdscaled)
-    tf_dataResidualZ = rl.BernsteinPoly("tf_dataResidualZ"+year, (0, 1), ['recoil', 'fjmass'], limits=(1e-5, 10))
-    tf_dataResidualZ_params = tf_dataResidualZ(recoilscaled, msdscaled)
-
-    #####
-    ###
-    # End of Rhalphabeth preparation
-    ###
-    #####
-    
+   
     ###
     ###
     # Prepare histograms for the fit
@@ -1335,34 +822,27 @@ if __name__ == "__main__":
     
     ###
     # Split mass range
+    # For Claude: we will most likely do not need this. It is indended to split the mass range in two, one half has the data-driven ttbar, 
+    # one half it MC-driven. This is done because in bins where ttbar is small or zero, the tranfer factor technique fails.
     ###
-    
-    
+        
     if '40to' in mass:
         cut = mass.split('40to')[1]
         index = mass_binning.index(int(cut))
         mass_binning = mass_binning[:(index+1)]
         nmass = len(mass_binning) - 1
-        tf_MCtemplZ_params_final = tf_MCtemplZ_params_final[:, :nmass]
-        tf_dataResidualZ_params = tf_dataResidualZ_params[:, :nmass]
-        tf_MCtemplW_params_final = tf_MCtemplW_params_final[:, :nmass]
-        tf_dataResidualW_params = tf_dataResidualW_params[:, :nmass]
     if 'to300' in mass:
         nmass = len(mass_binning) - 1
         cut = mass.split('to300')[0]
         index = mass_binning.index(int(cut))
         mass_binning = mass_binning[index:]
         nmass = nmass - (len(mass_binning) - 1)
-        tf_MCtemplZ_params_final = tf_MCtemplZ_params_final[:, nmass:]
-        tf_dataResidualZ_params = tf_dataResidualZ_params[:, nmass:]
-        tf_MCtemplW_params_final = tf_MCtemplW_params_final[:, nmass:]
-        tf_dataResidualW_params = tf_dataResidualW_params[:, nmass:]
         
     ###
     # Reload and remap histograms 
     ###
 
-    hists = load("hists/darkhiggs" + year + ".scaled")
+    hists = load("hists/wprime" + year + ".scaled")
     hists = remap_histograms(hists)
 
     ###
@@ -1387,6 +867,7 @@ if __name__ == "__main__":
     ###
     ###
     # Set up other systematics
+    # For Claude: these numbers must be updated and we need to add comments with references where the new numbers come from
     ###
     ###
     
@@ -1423,7 +904,7 @@ if __name__ == "__main__":
     qcd1 = rl.NuisanceParameter("qcd1", "lnN")
     qcd2 = rl.NuisanceParameter("qcd2", "lnN")
     qcd3 = rl.NuisanceParameter("qcd3", "lnN")
-    doublebtag = rl.NuisanceParameter("doublebtag_" + year, "shape")
+    toptag = rl.NuisanceParameter("toptag_" + year, "shape") # For Claude: here we are waiting for the scale factor from JME. Is it AK8 pT dependent? If not this becomes a lnN
         
     ###
     # Set lnN numbers
@@ -1441,112 +922,13 @@ if __name__ == "__main__":
     ###
 
     model_dict = {}
-    for recoilbin in range(nrecoil):
+    for recoilbin in range(nrecoil)
+             
+        for category in ["boosted", "resolved"]:
 
-        
-        #####
-        ###
-        # Z+jets "fail"
-        ###  
-        #####
-        
-        sr_zjetsMCFailTemplate = template(background, "Z+jets", "nominal", recoilbin, "sr", "fail", mass, min_value=1., read_sumw2=True)
-        sr_zjetsMCFail = rl.TemplateSample(
-            "sr" + year + "fail" + "mass" + mass + "recoil" + str(recoilbin) + "_zjetsMC",
-            rl.Sample.BACKGROUND,
-            sr_zjetsMCFailTemplate
-        )
-        addMETTrigSyst(sr_zjetsMCFail, year)
-        addVJetsSyst(background, recoilbin, "Z+jets", "sr", sr_zjetsMCFail, "fail")
-
-        sr_zjetsObservable = rl.Observable("fjmass"+mass, sr_zjetsMCFailTemplate[1])
-        sr_zjetsFailBinYields = np.array([rl.IndependentParameter("sr" + year + "fail" + "mass" + mass + "recoil" + str(recoilbin) + "_zjets_mu"+str(b), sr_zjetsMCFailTemplate[0][b], 1e-5, sr_zjetsMCFailTemplate[0].max()*2) for b in range(len(sr_zjetsMCFailTemplate[0]))])
-
-        sr_zjetsFail = rl.ParametericSample(
-            "sr" + year + "fail" + "mass" + mass + "recoil" + str(recoilbin) + "_zjets",
-            rl.Sample.BACKGROUND,
-            sr_zjetsObservable,
-            sr_zjetsFailBinYields
-        )
-
-        #####
-        ###
-        # W+jets "fail"
-        ###  
-        #####
-      
-        sr_wjetsMCFailTemplate = template(background, "W+jets", "nominal", recoilbin, "sr", "fail", mass, min_value=1., read_sumw2=True)
-        sr_wjetsMCFail = rl.TemplateSample(
-            "sr" + year + "fail" + "mass" + mass + "recoil" + str(recoilbin) + "_wjetsMC",
-            rl.Sample.BACKGROUND,
-            sr_wjetsMCFailTemplate
-        )
-        addMETTrigSyst(sr_wjetsMCFail, year)
-        addVJetsSyst(background, recoilbin, "W+jets", "sr", sr_wjetsMCFail, "fail")
-
-        sr_wjetsFailTransferFactor = makeTF(sr_wjetsMCFail, sr_zjetsMCFail)
-        sr_wjetsFail = rl.TransferFactorSample(
-            "sr" + year + "fail" + "mass" + mass + "recoil" + str(recoilbin) + "_wjetsTF",
-            rl.Sample.BACKGROUND,
-            sr_wjetsFailTransferFactor,
-            sr_zjetsFail
-        )
-
-        
-
-        #####
-        ###
-        # Z+jets "pass"
-        ###  
-        ##### 
-
-        sr_zjetsMCPassTemplate = template(background, "Z+jets", "nominal", recoilbin, "sr", "pass", mass, min_value=1., read_sumw2=True)
-        sr_zjetsMCPass = rl.TemplateSample(
-            "sr" + year + "pass" + "mass" + mass + "recoil" + str(recoilbin) + "_zjetsMC",
-            rl.Sample.BACKGROUND,
-            sr_zjetsMCPassTemplate
-        )
-        addMETTrigSyst(sr_zjetsMCPass, year)
-        addVJetsSyst(background, recoilbin, "Z+jets", "sr", sr_zjetsMCPass, "pass")
-
-        tf_MCtemplZ = makeTF(sr_zjetsMCPass, sr_zjetsMCFail)
-        tf_paramsZ = tf_MCtemplZ * tf_dataResidualZ_params[recoilbin, :]
-        #tf_paramsZ = zjetseff *tf_MCtemplZ_params_final[recoilbin, :] * tf_dataResidualZ_params[recoilbin, :]
-        sr_zjetsPass = rl.TransferFactorSample(
-            "sr" + year + "pass" + "mass" + mass + "recoil" + str(recoilbin) + "_zjetsTF",
-            rl.Sample.BACKGROUND,
-            tf_paramsZ,
-            sr_zjetsFail
-        )
-        
-        #####
-        ###
-        # W+jets "pass"
-        ###
-        #####
-
-        sr_wjetsMCPassTemplate = template(background, "W+jets", "nominal", recoilbin, "sr", "pass", mass, min_value=1., read_sumw2=True)
-        sr_wjetsMCPass = rl.TemplateSample(
-            "sr" + year + "pass" + "mass" + mass + "recoil" + str(recoilbin) + "_wjetsMC",
-            rl.Sample.BACKGROUND,
-            sr_wjetsMCPassTemplate
-        )
-        addMETTrigSyst(sr_wjetsMCPass, year)
-        addVJetsSyst(background, recoilbin, "W+jets", "sr", sr_wjetsMCPass, "pass")
-
-        tf_MCtemplW = makeTF(sr_wjetsMCPass, sr_wjetsMCFail)
-        tf_paramsW = tf_MCtemplW * tf_dataResidualW_params[recoilbin, :]
-        #tf_paramsW = wjetseff * tf_MCtemplW_params_final[recoilbin, :] * tf_dataResidualW_params[recoilbin, :]
-        sr_wjetsPass = rl.TransferFactorSample(
-            "sr" + year + "pass" + "mass" + mass + "recoil" + str(recoilbin) + "_wjetsTF",
-            rl.Sample.BACKGROUND,
-            tf_paramsW,
-            sr_wjetsFail
-        )
-        
-        
-        for category in ["pass", "fail"]:
-            
+            # For Claude: I believe these can go, or better saying moved outside this loop
+            # Given the way our "boosted" and "resolved" cagegories are defined, 
+            # cross section uncertainies can be correlated. Therefore we don't need separate numbers in separate categories
             qcdpho_norm = rl.NuisanceParameter("qcdpho_norm" + year + category, "lnN")
             qcde_norm = rl.NuisanceParameter("qcde_norm" + year + category, "lnN")
             qcdmu_norm = rl.NuisanceParameter("qcdmu_norm" + year + category, "lnN")
@@ -1557,13 +939,13 @@ if __name__ == "__main__":
             hbb_norm = rl.NuisanceParameter("hbb_norm" + year + category, "lnN")
             wjetsMC_norm = rl.NuisanceParameter("wjets_norm" + year + category, "lnN")
             zjetsMC_norm = rl.NuisanceParameter("zjets_norm" + year + category, "lnN")
-            
-            isttMC = ('40to' in mass and not 'to300' in mass) | (category=='fail') | (recoilbin==4)
-            iswjetsMC = (recoilbin==4) & (category=='pass')
 
+            # For Claude: if we want to keep the mass splitting option we should update the conditions
+            isttMC = ('40to' in mass and not 'to300' in mass) | (category=='fail') | (recoilbin==4)
+            
             with open(
                     "data/models/"
-                    + "darkhiggs"
+                    + "monowprime"
                     + "-"
                     + year
                     + "-"

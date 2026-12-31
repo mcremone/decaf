@@ -116,10 +116,14 @@ def transfer(pd, site):
   )
 
 # Custom samples (--custom): storage element and folders where they are looked for, as <folder>/<dataset>.
-# To be filled when the signal samples are produced.
-eos = "root://dcache-cms-xrootd.desy.de:1094/"
+# 2024: the private mono-W' signal production, in the lpcmetx group area at the LPC. Each mass point has
+# files in two folders: the jobs run with HTCondor at the LPC and the ones run with CRAB.
+eos = "root://cmseos.fnal.gov/"
 custom = {}
-custom['2024'] = []
+custom['2024'] = [
+    '/store/user/lpcmetx/MonoWprime/2024',
+    '/store/user/lpcmetx/MonoWprime/2024_crab',
+]
 
 if options.year not in campaigns:
      sys.exit('Year '+options.year+' not available: '+', '.join(campaigns))

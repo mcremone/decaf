@@ -321,7 +321,7 @@ class AnalysisProcessor(processor.ProcessorABC):
             ),
             'mlb': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
-                hist.axis.Regular(30,0,600, name='mlb', label=r'$m_{\ell b}$ [GeV]'),
+                hist.axis.Regular(24,0,600, name='mlb', label=r'$m_{\ell b}$ [GeV]'),
                 hist.axis.Integer(0, 2, name='ntoptaggable', label='Top-taggable AK8 jets', underflow=False, overflow=False),
                 storage=hist.storage.Weight(),
             ),
@@ -1307,6 +1307,7 @@ class AnalysisProcessor(processor.ProcessorABC):
                     'nbtagM':                 'twobjets',
                     'mTb':                    'ttveto_'+region,
                     'mT':                     'mT_'+region,
+                    'mlb':                    'mlb_'+region,
                     'wmass':                  'wmass',
                     'topmass':                'topmass',
                     'TvsQCD':                 'toptagged',
@@ -1385,6 +1386,12 @@ class AnalysisProcessor(processor.ProcessorABC):
                 selection.add('mT_'+region, (mT[region]<160))
                 for category in regions:
                     category[region].append('mT_'+region)
+                # Lepton control regions: m_lb below 175 GeV, to select ttbar and reject single top (tW).
+                # With the lepton and the b jet from the same top quark m_lb is bounded by about 153 GeV;
+                # in tW events with the lepton from the W boson produced with the top quark it is not.
+                selection.add('mlb_'+region, (mlb[region]<175))
+                for category in regions:
+                    category[region].append('mlb_'+region)
 
             if self._mode == 'btag':
                 # Signal regions only: the control region requirements do not change the jet kinematics

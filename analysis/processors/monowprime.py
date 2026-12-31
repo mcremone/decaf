@@ -375,7 +375,7 @@ class AnalysisProcessor(processor.ProcessorABC):
         else:
 
             # Sum of generator weights over all the events of the chunk, before the selection: the nominal one
-            # and the one of each theory variation, which changes the generator weights (see process).
+            # and the one of each theory variation, which changes the generator weights (see process_shift).
             # They normalise the histograms to cross section and luminosity (macros/scale.py).
             sumw = {}
             if not isData:
@@ -574,53 +574,7 @@ class AnalysisProcessor(processor.ProcessorABC):
                     muons['pt'] = pt_smeared
             nominal["Muon"] = muons
 
-        ###
-        # Theory variations, in simulation only (data has no genWeight).
-        # LHEScaleWeight, PSWeight and LHEPdfWeight hold, for each event, the ratio of the varied
-        # generator weight to the nominal one. Samples without them are skipped.
-        #
-        # How the entries of each group are combined, and where the prescription comes from:
-        # - Scale: muR and muF are varied by factors of 0.5 and 2, leaving out the two combinations in which
-        #   they move in opposite directions (seven-point variation), and the envelope is taken.
-        #   arXiv:1810.01996, Sec. 2; arXiv:2108.01089, Eq. (12) (envelope, bin by bin for histograms).
-        # - Parton shower: initial- and final-state radiation are independent sources, each varied up and down.
-        #   arXiv:1605.08352 (automated parton-shower variations in Pythia 8).
-        # - PDF: the differences of the 100 Hessian members from the nominal are summed in quadrature.
-        #   PDF4LHC15, arXiv:1510.03865, Sec. 6.2 (master formula for Hessian sets).
-        # - alpha_S: half the difference of the two alpha_S members, Eq. (27) of arXiv:1510.03865, summed in
-        #   quadrature with the PDF uncertainty, Eq. (28). Quadrature is exact for Hessian sets:
-        #   arXiv:1004.4624, arXiv:2106.10289, Eq. (5).
-        # These prescriptions apply to an observable (here, each bin of the template). The scale envelope and
-        # the PDF and alpha_S sum are taken here for each event, which gives variations at least as large.
-        # To be checked on the 2024 samples: that the PDF set is Hessian, and the alpha_S values of members
-        # 101 and 102 (arXiv:1510.03865 uses 0.1165 and 0.1195; Eqs. (29)-(30) rescale for other values).
-        ###
-
         if self._systematics and not isData and self._mode == 'analysis':
-            # Renormalisation and factorisation scales: envelope of the seven-point variation.
-            # LHEScaleWeight (muR, muF): [0] (0.5, 0.5), [1] (0.5, 1), [3] (1, 0.5), [4] (1, 1), [5] (1, 2), [7] (2, 1), [8] (2, 2)
-            if hasattr(events, 'LHEScaleWeight') and ak.all(ak.num(events.LHEScaleWeight, axis=1) == 9):
-                seven_points = events.LHEScaleWeight[:, [0, 1, 3, 4, 5, 7, 8]]
-                shifts.append(({"genWeight": events.genWeight*ak.max(seven_points, axis=1)}, "scaleUp"))
-                shifts.append(({"genWeight": events.genWeight*ak.min(seven_points, axis=1)}, "scaleDown"))
-
-            # Parton shower. PSWeight: [0] ISR up, [1] FSR up, [2] ISR down, [3] FSR down
-            if hasattr(events, 'PSWeight') and ak.all(ak.num(events.PSWeight, axis=1) == 4):
-                shifts.append(({"genWeight": events.genWeight*events.PSWeight[:, 0]}, "ISRUp"))
-                shifts.append(({"genWeight": events.genWeight*events.PSWeight[:, 2]}, "ISRDown"))
-                shifts.append(({"genWeight": events.genWeight*events.PSWeight[:, 1]}, "FSRUp"))
-                shifts.append(({"genWeight": events.genWeight*events.PSWeight[:, 3]}, "FSRDown"))
-
-            # Parton distribution functions and alpha_S, combined in quadrature for each event.
-            # LHEPdfWeight: [1]-[100] Hessian members, [101] and [102] the two alpha_S variations
-            if hasattr(events, 'LHEPdfWeight') and ak.all(ak.num(events.LHEPdfWeight, axis=1) == 103):
-                pdf_members = events.LHEPdfWeight[:, 1:101]
-                pdf_unc     = np.sqrt(ak.sum((pdf_members - 1)**2, axis=1))
-                alphas_unc  = abs(events.LHEPdfWeight[:, 102] - events.LHEPdfWeight[:, 101])/2
-                pdfas_unc   = np.sqrt(pdf_unc**2 + alphas_unc**2)
-                shifts.append(({"genWeight": events.genWeight*(1 + pdfas_unc)}, "pdfUp"))
-                shifts.append(({"genWeight": events.genWeight*(1 - pdfas_unc)}, "pdfDown"))
-
             # Jet energy scale sources and jet energy resolution. A variation moves all the corrected jet
             # collections and the missing transverse momentum together, in one pass over the events.
             for variation in [f'JES_{source}' for source in self._jes_sources] + ['JER']:
@@ -1416,6 +1370,51 @@ class AnalysisProcessor(processor.ProcessorABC):
                 if hasattr(events, "L1PreFiringWeight"):
                     weights.add('prefiring', events.L1PreFiringWeight.Nom, events.L1PreFiringWeight.Up, events.L1PreFiringWeight.Dn)
                 weights.add('genw', events.genWeight)
+
+                ###
+                # Theory variations, as variations of the event weight. They do not change which events are selected:
+                # one pass over the events fills the nominal template and the varied ones.
+                # The sum of generator weights of each variation, which normalises its template, is in preprocess.
+                # LHEScaleWeight, PSWeight and LHEPdfWeight hold, for each event, the ratio of the varied
+                # generator weight to the nominal one. Samples without them are skipped.
+                #
+                # How the entries of each group are combined, and where the prescription comes from:
+                # - Scale: muR and muF are varied by factors of 0.5 and 2, leaving out the two combinations in which
+                #   they move in opposite directions (seven-point variation), and the envelope is taken.
+                #   arXiv:1810.01996, Sec. 2; arXiv:2108.01089, Eq. (12) (envelope, bin by bin for histograms).
+                # - Parton shower: initial- and final-state radiation are independent sources, each varied up and down.
+                #   arXiv:1605.08352 (automated parton-shower variations in Pythia 8).
+                # - PDF: the differences of the 100 Hessian members from the nominal are summed in quadrature.
+                #   PDF4LHC15, arXiv:1510.03865, Sec. 6.2 (master formula for Hessian sets).
+                # - alpha_S: half the difference of the two alpha_S members, Eq. (27) of arXiv:1510.03865, summed in
+                #   quadrature with the PDF uncertainty, Eq. (28). Quadrature is exact for Hessian sets:
+                #   arXiv:1004.4624, arXiv:2106.10289, Eq. (5).
+                # These prescriptions apply to an observable (here, each bin of the template). The scale envelope and
+                # the PDF and alpha_S sum are taken here for each event, which gives variations at least as large.
+                # To be checked on the 2024 samples: that the PDF set is Hessian, and the alpha_S values of members
+                # 101 and 102 (arXiv:1510.03865 uses 0.1165 and 0.1195; Eqs. (29)-(30) rescale for other values).
+                ###
+                if self._systematics:
+                    # Renormalisation and factorisation scales: envelope of the seven-point variation.
+                    # LHEScaleWeight (muR, muF): [0] (0.5, 0.5), [1] (0.5, 1), [3] (1, 0.5), [4] (1, 1), [5] (1, 2), [7] (2, 1), [8] (2, 2)
+                    if hasattr(events, 'LHEScaleWeight') and ak.all(ak.num(events.LHEScaleWeight, axis=1) == 9):
+                        seven_points = events.LHEScaleWeight[:, [0, 1, 3, 4, 5, 7, 8]]
+                        weights.add('scale', np.ones(len(events), dtype='float'), ak.max(seven_points, axis=1), ak.min(seven_points, axis=1))
+
+                    # Parton shower. PSWeight: [0] ISR up, [1] FSR up, [2] ISR down, [3] FSR down
+                    if hasattr(events, 'PSWeight') and ak.all(ak.num(events.PSWeight, axis=1) == 4):
+                        weights.add('ISR', np.ones(len(events), dtype='float'), events.PSWeight[:, 0], events.PSWeight[:, 2])
+                        weights.add('FSR', np.ones(len(events), dtype='float'), events.PSWeight[:, 1], events.PSWeight[:, 3])
+
+                    # Parton distribution functions and alpha_S, combined in quadrature for each event.
+                    # LHEPdfWeight: [1]-[100] Hessian members, [101] and [102] the two alpha_S variations
+                    if hasattr(events, 'LHEPdfWeight') and ak.all(ak.num(events.LHEPdfWeight, axis=1) == 103):
+                        pdf_members = events.LHEPdfWeight[:, 1:101]
+                        pdf_unc     = np.sqrt(ak.sum((pdf_members - 1)**2, axis=1))
+                        alphas_unc  = abs(events.LHEPdfWeight[:, 102] - events.LHEPdfWeight[:, 101])/2
+                        pdfas_unc   = np.sqrt(pdf_unc**2 + alphas_unc**2)
+                        weights.add('pdf', np.ones(len(events), dtype='float'), 1 + pdfas_unc, 1 - pdfas_unc)
+
                 weights.add('nlo_ewk', nlo_ewk, nlo_ewk_up, nlo_ewk_down)
                 weights.add('pileup', pu)
                 weights.add('trig', trig[region])

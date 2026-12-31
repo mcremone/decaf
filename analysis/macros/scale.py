@@ -71,7 +71,10 @@ def scale(folder):
     bkg_map["QCD"] = ["QCD"]
     data_map["JetMET"] = ["JetMET"]
     data_map["EGamma"] = ["EGamma"]
-    # Signals: to be added when the mono-W' samples exist, as sig_map[dataset] = [dataset]
+    # Signals: one process per mass point found in the folder, named as the dataset without the underscore that ends it
+    for dataset in hists['template'].keys():
+        if 'wprimedm' in dataset:
+            sig_map[dataset.rstrip('_')] = [dataset]
     print('Processes defined')
     
     ###

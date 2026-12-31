@@ -319,6 +319,12 @@ class AnalysisProcessor(processor.ProcessorABC):
                 hist.axis.Integer(0, 2, name='ntoptaggable', label='Top-taggable AK8 jets', underflow=False, overflow=False),
                 storage=hist.storage.Weight(),
             ),
+            'mlb': hist.Hist(
+                hist.axis.StrCategory([], name='region', growth=True),
+                hist.axis.Regular(30,0,600, name='mlb', label=r'$m_{\ell b}$ [GeV]'),
+                hist.axis.Integer(0, 2, name='ntoptaggable', label='Top-taggable AK8 jets', underflow=False, overflow=False),
+                storage=hist.storage.Weight(),
+            ),
             'l1pt': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.Regular(40,30,1250, name='l1pt', label='Leading Lepton Pt'),
@@ -1020,6 +1026,25 @@ class AnalysisProcessor(processor.ProcessorABC):
             ak.zip({region: get_mTb(u[region], j_iso_btagM) for region in u})
         )
 
+        # m_lb: invariant mass of the lepton and the leading extra b jet, the same b jet used in m_T^b.
+        # Only in the lepton control regions.
+        # If the lepton and the b jet come from the same top quark, as in ttbar events with one leptonic top
+        # quark decay, m_lb is bounded by sqrt(m_top^2 - m_W^2), about 153 GeV.
+        # In tW events where the lepton comes from the W boson produced with the top quark, the lepton and
+        # the b jet do not come from the same particle and m_lb has no bound.
+        # -1 in events without an extra b jet.
+        def get_mlb(lepton, bjets):
+            leading = ak.argmax(bjets.pt, axis=1, keepdims=True)
+            b = ak.firsts(bjets[leading])
+            return ak.fill_none((lepton + b).mass, -1.)
+
+        # One definition per category, as for m_T^b.
+        mlb = ak.where(
+            fj_ntoptaggable==0,
+            ak.zip({'tecr': get_mlb(leading_e, j_extra_btagM), 'tmcr': get_mlb(leading_mu, j_extra_btagM)}),
+            ak.zip({'tecr': get_mlb(leading_e, j_iso_btagM), 'tmcr': get_mlb(leading_mu, j_iso_btagM)})
+        )
+
         ###
         #Calculating weights
         ###
@@ -1265,6 +1290,7 @@ class AnalysisProcessor(processor.ProcessorABC):
                 }
                 if region in mT:
                     variables['mT']           = mT[region]
+                    variables['mlb']          = mlb[region]
                 if 'e' in region:
                     variables['l1pt']      = leading_e.pt
                     variables['l1eta']     = leading_e.eta

@@ -93,12 +93,13 @@ class AnalysisProcessor(processor.ProcessorABC):
         self._jes_sources = ['Total']
 
         # Substrings matched against the dataset name (13.6 TeV naming, see data/process.py).
-        # No signal sample is listed yet.
         mc = ('Zto2Nu','WtoLNu','DYto2L','TTto','TBbarQ','TbarBQ','TBbarto','TbarBto','TWminus','TbarWplus','WW','WZ','ZZ','QCD')
+        # Signal: all the mono-W' mass points, wprimedm_MWp<W' mass>_MHd<dark Higgs mass>_
+        signal = ('wprimedm',)
         self._samples = {
-            'sr':    mc + ('JetMET',),
-            'tmcr':  mc + ('JetMET',),
-            'tecr':  mc + ('EGamma',),
+            'sr':    mc + signal + ('JetMET',),
+            'tmcr':  mc + signal + ('JetMET',),
+            'tecr':  mc + signal + ('EGamma',),
         }
         
         # Trigger paths follow the Run 3 mono-jet analysis (NPS-25-008, AN-2023/206,
@@ -1123,7 +1124,11 @@ class AnalysisProcessor(processor.ProcessorABC):
             # b-tag decision is used: all clean jets in the resolved category, the jets away from the
             # top-taggable AK8 jet in the boosted one. b/c and light-flavour scale factors are varied separately.
             # The efficiency map is the one of the group of the dataset (see self._btag_groups).
-            btag_group = [group for group, names in self._btag_groups.items() if any(_name in dataset for _name in names)][0]
+            # The signal has no group: it is not used to make a map, and it takes the one of the top quark processes.
+            if 'wprimedm' in dataset:
+                btag_group = 'Top'
+            else:
+                btag_group = [group for group, names in self._btag_groups.items() if any(_name in dataset for _name in names)][0]
             btag = self._corrections['get_btag_weight']('upartak4', self._year, 'medium', self._btagmaps[btag_group])
 
             btagSF = ak.to_numpy(ak.where(

@@ -204,7 +204,9 @@ for dataset in xsections.keys():
           redirect = eos
           urllist = []
           for folder in custom[options.year]:
-               path=folder+'/'+dataset
+               # The folder of a signal sample has the name of the dataset without the underscore
+               # that ends it in data/process.py
+               path=folder+'/'+dataset.rstrip('_')
                urllist += find([path])
           for url in urllist[:].copy():
                print(url)

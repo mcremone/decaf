@@ -1394,26 +1394,25 @@ class AnalysisProcessor(processor.ProcessorABC):
                 # To be checked on the 2024 samples: that the PDF set is Hessian, and the alpha_S values of members
                 # 101 and 102 (arXiv:1510.03865 uses 0.1165 and 0.1195; Eqs. (29)-(30) rescale for other values).
                 ###
-                if self._systematics:
-                    # Renormalisation and factorisation scales: envelope of the seven-point variation.
-                    # LHEScaleWeight (muR, muF): [0] (0.5, 0.5), [1] (0.5, 1), [3] (1, 0.5), [4] (1, 1), [5] (1, 2), [7] (2, 1), [8] (2, 2)
-                    if hasattr(events, 'LHEScaleWeight') and ak.all(ak.num(events.LHEScaleWeight, axis=1) == 9):
-                        seven_points = events.LHEScaleWeight[:, [0, 1, 3, 4, 5, 7, 8]]
-                        weights.add('scale', np.ones(len(events), dtype='float'), ak.max(seven_points, axis=1), ak.min(seven_points, axis=1))
+                # Renormalisation and factorisation scales: envelope of the seven-point variation.
+                # LHEScaleWeight (muR, muF): [0] (0.5, 0.5), [1] (0.5, 1), [3] (1, 0.5), [4] (1, 1), [5] (1, 2), [7] (2, 1), [8] (2, 2)
+                if hasattr(events, 'LHEScaleWeight') and ak.all(ak.num(events.LHEScaleWeight, axis=1) == 9):
+                    seven_points = events.LHEScaleWeight[:, [0, 1, 3, 4, 5, 7, 8]]
+                    weights.add('scale', np.ones(len(events), dtype='float'), ak.max(seven_points, axis=1), ak.min(seven_points, axis=1))
 
-                    # Parton shower. PSWeight: [0] ISR up, [1] FSR up, [2] ISR down, [3] FSR down
-                    if hasattr(events, 'PSWeight') and ak.all(ak.num(events.PSWeight, axis=1) == 4):
-                        weights.add('ISR', np.ones(len(events), dtype='float'), events.PSWeight[:, 0], events.PSWeight[:, 2])
-                        weights.add('FSR', np.ones(len(events), dtype='float'), events.PSWeight[:, 1], events.PSWeight[:, 3])
+                # Parton shower. PSWeight: [0] ISR up, [1] FSR up, [2] ISR down, [3] FSR down
+                if hasattr(events, 'PSWeight') and ak.all(ak.num(events.PSWeight, axis=1) == 4):
+                    weights.add('ISR', np.ones(len(events), dtype='float'), events.PSWeight[:, 0], events.PSWeight[:, 2])
+                    weights.add('FSR', np.ones(len(events), dtype='float'), events.PSWeight[:, 1], events.PSWeight[:, 3])
 
-                    # Parton distribution functions and alpha_S, combined in quadrature for each event.
-                    # LHEPdfWeight: [1]-[100] Hessian members, [101] and [102] the two alpha_S variations
-                    if hasattr(events, 'LHEPdfWeight') and ak.all(ak.num(events.LHEPdfWeight, axis=1) == 103):
-                        pdf_members = events.LHEPdfWeight[:, 1:101]
-                        pdf_unc     = np.sqrt(ak.sum((pdf_members - 1)**2, axis=1))
-                        alphas_unc  = abs(events.LHEPdfWeight[:, 102] - events.LHEPdfWeight[:, 101])/2
-                        pdfas_unc   = np.sqrt(pdf_unc**2 + alphas_unc**2)
-                        weights.add('pdf', np.ones(len(events), dtype='float'), 1 + pdfas_unc, 1 - pdfas_unc)
+                # Parton distribution functions and alpha_S, combined in quadrature for each event.
+                # LHEPdfWeight: [1]-[100] Hessian members, [101] and [102] the two alpha_S variations
+                if hasattr(events, 'LHEPdfWeight') and ak.all(ak.num(events.LHEPdfWeight, axis=1) == 103):
+                    pdf_members = events.LHEPdfWeight[:, 1:101]
+                    pdf_unc     = np.sqrt(ak.sum((pdf_members - 1)**2, axis=1))
+                    alphas_unc  = abs(events.LHEPdfWeight[:, 102] - events.LHEPdfWeight[:, 101])/2
+                    pdfas_unc   = np.sqrt(pdf_unc**2 + alphas_unc**2)
+                    weights.add('pdf', np.ones(len(events), dtype='float'), 1 + pdfas_unc, 1 - pdfas_unc)
 
                 weights.add('nlo_ewk', nlo_ewk, nlo_ewk_up, nlo_ewk_down)
                 weights.add('pileup', pu)

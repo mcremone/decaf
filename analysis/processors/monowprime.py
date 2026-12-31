@@ -283,6 +283,12 @@ class AnalysisProcessor(processor.ProcessorABC):
                 hist.axis.Integer(0, 2, name='ntoptaggable', label='Top-taggable AK8 jets', underflow=False, overflow=False),
                 storage=hist.storage.Weight(),
             ),
+            'fj1msd': hist.Hist(
+                hist.axis.StrCategory([], name='region', growth=True),
+                hist.axis.Regular(30,0,300, name='fj1msd', label=r'Top-taggable AK8 Jet Soft-Drop Mass [GeV]'),
+                hist.axis.Integer(0, 2, name='ntoptaggable', label='Top-taggable AK8 jets', underflow=False, overflow=False),
+                storage=hist.storage.Weight(),
+            ),
             'njets': hist.Hist(
                 hist.axis.StrCategory([], name='region', growth=True),
                 hist.axis.IntCategory([0, 1, 2, 3, 4, 5, 6], name='njets', label='AK4 Number of Jets'),
@@ -1281,6 +1287,7 @@ class AnalysisProcessor(processor.ProcessorABC):
                     'recoil':                 u[region].r,
                     'j1pt':                   leading_j.pt,
                     'fj1pt':                  leading_fj.pt,
+                    'fj1msd':                 leading_fj.msd_corr,
                     'njets':                  j_nclean,
                     'nbtagM':                 j_nbtagM,
                     'mTb':                    mTb[region],

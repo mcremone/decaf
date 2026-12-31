@@ -424,7 +424,7 @@ def model(year, mass, recoil, category):
         addMETTrigSyst(sr_ttMC, year)
         addBtagSyst(background, recoil, "TT", "sr", sr_ttMC, category, mass)
         
-        sr_ttObservable = rl.Observable("fjmass"+mass, sr_ttTemplate[1])
+        sr_ttObservable = rl.Observable("mWprime"+mass, sr_ttTemplate[1])
         sr_ttBinYields = np.array([rl.IndependentParameter(ch_name + "_tt_mu"+str(b), sr_ttTemplate[0][b], 1e-5, sr_ttTemplate[0].max()*2) for b in range(len(sr_ttTemplate[0]))])
         sr_tt = rl.ParametericSample(ch_name + "_tt", rl.Sample.BACKGROUND, sr_ttObservable, sr_ttBinYields)
         sr.addSample(sr_tt)

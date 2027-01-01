@@ -42,7 +42,7 @@ category_map = {"boosted": 1, "resolved": 0}
 #   mass: range of the model, "<low>to<high>" in GeV; the bins of the category inside this range are used
 # For "nominal" and "data" the first element is the yield per bin; for a variation it is the ratio to the nominal.
 def template(dictionary, process, systematic, recoil, region, category, mass, min_value=1e-5, read_sumw2=False):
-    # Bins of the fit: the ones of the category, inside the mass range of the model
+    # Bins of the fit: the ones of the category and recoil bin, inside the mass range of the model
     low, high = [float(edge) for edge in mass.split("to")]
     binning = [edge for edge in mass_binning[category][recoil] if low <= edge <= high]
     # The histogram of the processor, restricted to the mass range and with its bins summed into the ones of the fit

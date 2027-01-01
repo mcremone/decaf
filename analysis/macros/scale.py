@@ -64,7 +64,7 @@ xsec = {
 # Flat correction to the signal cross sections, one per dark Higgs mass, applied on top of xsec when scaling.
 # Computed at 13 TeV with the process, run card and parton densities of the paper (arXiv:2311.13578), the
 # width-corrected cross sections are on average 0.717 (mHd = 100 GeV, 9 points, 0.70-0.74) and 0.714
-# (mHd = 250 GeV, 9 points, 0.70-0.73) of the ones of the paper, the same at every W' mass, and 1.03
+# (mHd = 250 GeV, 9 points, 0.70-0.73) of the ones of the paper, the same at every W' mass, and 1.035
 # (mHd = 10 GeV, 9 points, 0.96-1.12) with a dependence on the W' mass. The origin of the difference at 100 and 250 GeV
 # is not understood: the correction brings those cross sections to the ones of the paper.
 ###

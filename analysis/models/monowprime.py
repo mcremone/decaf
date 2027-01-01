@@ -567,22 +567,6 @@ def model(year, mass, recoil, category):
     addBtagSyst(background, recoil, "VV", "tmcr", tmcr_vv, category, mass)
     tmcr.addSample(tmcr_vv)
 
-    tmcr_qcdTemplate = template(background, "QCD", "nominal", recoil, "tmcr", category, mass, read_sumw2=True)
-    tmcr_qcd = rl.TemplateSample(ch_name + "_qcdMC", rl.Sample.BACKGROUND, tmcr_qcdTemplate)
-    addLumiSyst(tmcr_qcd, year)
-    addPileupSyst(tmcr_qcd)
-    addJESSyst(background, recoil, "QCD", "tmcr", tmcr_qcd, category, mass)
-    addScaleSyst(background, recoil, "QCD", "tmcr", tmcr_qcd, category, mass, scale)
-    addPartonShowerSyst(background, recoil, "QCD", "tmcr", tmcr_qcd, category, mass, isr, fsr)
-    addPDFSyst(background, recoil, "QCD", "tmcr", tmcr_qcd, category, mass, pdf)
-    addMETTrigSyst(tmcr_qcd, year)
-    tmcr_qcd.setParamEffect(veto_tau, nveto_tau)
-    tmcr_qcd.setParamEffect(qcdmu_norm, nqcd_norm)
-    tmcr_qcd.setParamEffect(id_mu, nlepton)
-    tmcr_qcd.setParamEffect(iso_mu, nlepton)
-    addBtagSyst(background, recoil, "QCD", "tmcr", tmcr_qcd, category, mass)
-    tmcr.addSample(tmcr_qcd)
-
     ###
     # top-antitop data-driven model
     ###
@@ -695,22 +679,6 @@ def model(year, mass, recoil, category):
     tecr_vv.setParamEffect(reco_e, nlepton)
     addBtagSyst(background, recoil, "VV", "tecr", tecr_vv, category, mass)
     tecr.addSample(tecr_vv)
-
-    tecr_qcdTemplate = template(background, "QCD", "nominal", recoil, "tecr", category, mass, read_sumw2=True)
-    tecr_qcd = rl.TemplateSample(ch_name + "_qcdMC", rl.Sample.BACKGROUND, tecr_qcdTemplate)
-    addLumiSyst(tecr_qcd, year)
-    addPileupSyst(tecr_qcd)
-    addJESSyst(background, recoil, "QCD", "tecr", tecr_qcd, category, mass)
-    addScaleSyst(background, recoil, "QCD", "tecr", tecr_qcd, category, mass, scale)
-    addPartonShowerSyst(background, recoil, "QCD", "tecr", tecr_qcd, category, mass, isr, fsr)
-    addPDFSyst(background, recoil, "QCD", "tecr", tecr_qcd, category, mass, pdf)
-    tecr_qcd.setParamEffect(trig_e, ntrig_e)
-    tecr_qcd.setParamEffect(veto_tau, nveto_tau)
-    tecr_qcd.setParamEffect(qcde_norm, nqcd_norm)
-    addEleIDSyst(tecr_qcd, year)
-    tecr_qcd.setParamEffect(reco_e, nlepton)
-    addBtagSyst(background, recoil, "QCD", "tecr", tecr_qcd, category, mass)
-    tecr.addSample(tecr_qcd)
 
     ###
     # top-antitop data-driven model
@@ -846,8 +814,6 @@ if __name__ == "__main__":
     nlo_ewk = rl.NuisanceParameter("nlo_ewk", "lnN")
     toptag = rl.NuisanceParameter("toptag_" + year, "shape") # For Claude: here we are waiting for the scale factor from JME. Is it AK8 pT dependent? If not this becomes a lnN
     # Cross section uncertainties: one parameter per process, the same in the boosted and resolved categories and in every year
-    qcde_norm = rl.NuisanceParameter("qcde_norm", "lnN")
-    qcdmu_norm = rl.NuisanceParameter("qcdmu_norm", "lnN")
     qcdsig_norm = rl.NuisanceParameter("qcdsig_norm", "lnN")
     st_norm = rl.NuisanceParameter("st_norm", "lnN")
     ttMC_norm = rl.NuisanceParameter("tt_norm", "lnN")
@@ -862,7 +828,7 @@ if __name__ == "__main__":
     ntrig_e = 1.01
     nveto_tau = 1.03
     nlepton = 1.01 ## id_mu, iso_mu, reco_e
-    nqcd_norm = 2.0 ## qcdsig_norm, qcde_norm, qcdmu_norm
+    nqcd_norm = 2.0 ## qcdsig_norm
 
     ###
     ###

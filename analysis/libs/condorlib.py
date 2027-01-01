@@ -27,7 +27,7 @@ def submit(name, commands, inputs, outputs, memory, cpus):
     script = open(folder+'/job.sh', 'w')
     script.write('#!/usr/bin/env bash\n')
     script.write('echo "Starting job on $(date), on $(hostname)"\n')
-    script.write('combine --help 2>&1 | grep -m2 ">>>"\n')
+    script.write('combine --version 2>&1 | grep -m2 "<<<"\n')
     for command in commands:
         script.write('echo "'+command.replace('"', '\\"')+'"\n')
         script.write(command+'\n')

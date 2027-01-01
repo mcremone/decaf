@@ -53,7 +53,7 @@ def remap_histograms(hists):
 
     # For Claude: the mapping needs updating
     # The datasets are already grouped into processes by macros/scale.py:
-    # background: Z+jets (Z to nu nu), DY+jets, W+jets, TT, ST, WW, WZ, ZZ, QCD; data: JetMET, EGamma; one process per signal mass point
+    # background: Z+jets (Z to nu nu), W+jets, TT, ST, WW, WZ, ZZ, QCD; data: JetMET, EGamma; one process per signal mass point
     for key in hists["data"].keys():
         bkg_hists[key] = dict(hists["bkg"][key])
         signal_hists[key] = dict(hists["sig"][key])
@@ -364,20 +364,6 @@ def model(year, mass, recoil, category):
     addBtagSyst(background, recoil, "ST", "sr", sr_st, category, mass)
     sr.addSample(sr_st)
 
-    sr_dyjetsTemplate = template(background, "DY+jets", "nominal", recoil, "sr", category, mass, read_sumw2=True)
-    sr_dyjets = rl.TemplateSample(ch_name + "_dyjetsMC", rl.Sample.BACKGROUND, sr_dyjetsTemplate)
-    addLumiSyst(sr_dyjets, year)
-    addPileupSyst(sr_dyjets)
-    addPrefiringSyst(sr_dyjets, year)
-    addMETSyst(sr_dyjets)
-    addJESSyst(sr_dyjets)
-    addMETTrigSyst(sr_dyjets, year)
-    sr_dyjets.setParamEffect(veto_tau, nveto_tau)
-    addDrellYanNormSyst(sr_dyjets)
-    addBtagSyst(background, recoil, "DY+jets", "sr", sr_dyjets, category, mass)
-    addVJetsSyst(background, recoil, "DY+jets", "sr", sr_dyjets, category)
-    sr.addSample(sr_dyjets)
-
     sr_vvTemplate = template(background, "VV", "nominal", recoil, "sr", category, mass, read_sumw2=True)
     sr_vv = rl.TemplateSample(ch_name + "_vvMC", rl.Sample.BACKGROUND, sr_vvTemplate)
     addLumiSyst(sr_vv, year)
@@ -512,21 +498,6 @@ def model(year, mass, recoil, category):
     addBtagSyst(background, recoil, "ST", "tmcr", tmcr_st, category, mass)
     tmcr.addSample(tmcr_st)
 
-    tmcr_dyjetsTemplate = template(background, "DY+jets", "nominal", recoil, "tmcr", category, mass, read_sumw2=True)
-    tmcr_dyjets = rl.TemplateSample(ch_name + "_dyjetsMC", rl.Sample.BACKGROUND, tmcr_dyjetsTemplate)
-    addLumiSyst(tmcr_dyjets, year)
-    addPileupSyst(tmcr_dyjets)
-    addPrefiringSyst(tmcr_dyjets, year)
-    addJESSyst(tmcr_dyjets)
-    addMETTrigSyst(tmcr_dyjets, year)
-    tmcr_dyjets.setParamEffect(veto_tau, nveto_tau)
-    addDrellYanNormSyst(tmcr_dyjets)
-    tmcr_dyjets.setParamEffect(id_mu, nlepton)
-    tmcr_dyjets.setParamEffect(iso_mu, nlepton)
-    addBtagSyst(background, recoil, "DY+jets", "tmcr", tmcr_dyjets, category, mass)
-    addVJetsSyst(background, recoil, "DY+jets", "tmcr", tmcr_dyjets, category)
-    tmcr.addSample(tmcr_dyjets)
-
     tmcr_vvTemplate = template(background, "VV", "nominal", recoil, "tmcr", category, mass, read_sumw2=True)
     tmcr_vv = rl.TemplateSample(ch_name + "_vvMC", rl.Sample.BACKGROUND, tmcr_vvTemplate)
     addLumiSyst(tmcr_vv, year)
@@ -648,21 +619,6 @@ def model(year, mass, recoil, category):
     tecr_st.setParamEffect(reco_e, nlepton)
     addBtagSyst(background, recoil, "ST", "tecr", tecr_st, category, mass)
     tecr.addSample(tecr_st)
-
-    tecr_dyjetsTemplate = template(background, "DY+jets", "nominal", recoil, "tecr", category, mass, read_sumw2=True)
-    tecr_dyjets = rl.TemplateSample(ch_name + "_dyjetsMC", rl.Sample.BACKGROUND, tecr_dyjetsTemplate)
-    addLumiSyst(tecr_dyjets, year)
-    addPileupSyst(tecr_dyjets)
-    addPrefiringSyst(tecr_dyjets, year)
-    addJESSyst(tecr_dyjets)
-    tecr_dyjets.setParamEffect(trig_e, ntrig_e)
-    tecr_dyjets.setParamEffect(veto_tau, nveto_tau)
-    addDrellYanNormSyst(tecr_dyjets)
-    addEleIDSyst(tecr_dyjets, year)
-    tecr_dyjets.setParamEffect(reco_e, nlepton)
-    addBtagSyst(background, recoil, "DY+jets", "tecr", tecr_dyjets, category, mass)
-    addVJetsSyst(background, recoil, "DY+jets", "tecr", tecr_dyjets, category)
-    tecr.addSample(tecr_dyjets)
 
     tecr_vvTemplate = template(background, "VV", "nominal", recoil, "tecr", category, mass, read_sumw2=True)
     tecr_vv = rl.TemplateSample(ch_name + "_vvMC", rl.Sample.BACKGROUND, tecr_vvTemplate)

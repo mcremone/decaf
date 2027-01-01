@@ -246,24 +246,10 @@ def addVJetsSyst(dictionary, recoil, process, region, templ, category):
 #   2023+2024:      lumi_1 1.0115 / -, lumi_2 1.0056 / 1.0161
 def addLumiSyst(templ, year):
     vlumi={
-        '2016': 1.01,
-        '2017': 1.02,
-        '2018': 1.015,
         '2024': 1.016,
         '2025': 1.05,
     }
-    vlumi_corr={
-        '2016': 1.006,
-        '2017': 1.009,
-        '2018': 1.02,
-    }
-    vlumi_1718={
-        '2017': 1.006,
-        '2018': 1.002,
-    }
     templ.setParamEffect(lumi, vlumi[year])
-    if year in vlumi_corr: templ.setParamEffect(lumi_corr, vlumi_corr[year])
-    if year in vlumi_1718: templ.setParamEffect(lumi_1718, vlumi_1718[year])
 
 def addPileupSyst(templ):
     templ.setParamEffect(pu, 1.01)
@@ -844,8 +830,6 @@ if __name__ == "__main__":
     ###
     
     lumi = rl.NuisanceParameter("lumi" + year, "lnN")
-    lumi_corr = rl.NuisanceParameter("lumi_corr", "lnN")
-    lumi_1718 = rl.NuisanceParameter("lumi_1718", "lnN")
     pu = rl.NuisanceParameter("pu" + year, "lnN")
     id_e = rl.NuisanceParameter("id_e" + year, "lnN")
     id_mu = rl.NuisanceParameter("id_mu" + year, "lnN")
@@ -886,6 +870,16 @@ if __name__ == "__main__":
     qcd2 = rl.NuisanceParameter("qcd2", "lnN")
     qcd3 = rl.NuisanceParameter("qcd3", "lnN")
     toptag = rl.NuisanceParameter("toptag_" + year, "shape") # For Claude: here we are waiting for the scale factor from JME. Is it AK8 pT dependent? If not this becomes a lnN
+    # Cross section uncertainties: one parameter per process, the same in the boosted and resolved categories and in every year
+    qcdpho_norm = rl.NuisanceParameter("qcdpho_norm", "lnN")
+    qcde_norm = rl.NuisanceParameter("qcde_norm", "lnN")
+    qcdmu_norm = rl.NuisanceParameter("qcdmu_norm", "lnN")
+    qcdsig_norm = rl.NuisanceParameter("qcdsig_norm", "lnN")
+    st_norm = rl.NuisanceParameter("st_norm", "lnN")
+    ttMC_norm = rl.NuisanceParameter("tt_norm", "lnN")
+    vv_norm = rl.NuisanceParameter("vv_norm", "lnN")
+    wjets_norm = rl.NuisanceParameter("wjets_norm", "lnN")
+    zjets_norm = rl.NuisanceParameter("zjets_norm", "lnN")
         
     ###
     # Set lnN numbers
@@ -904,17 +898,6 @@ if __name__ == "__main__":
 
     model_dict = {}
     nrecoil = len(recoil_binning) - 1
-
-    # Cross section uncertainties: one parameter per process, the same in the boosted and resolved categories and in every year
-    qcdpho_norm = rl.NuisanceParameter("qcdpho_norm", "lnN")
-    qcde_norm = rl.NuisanceParameter("qcde_norm", "lnN")
-    qcdmu_norm = rl.NuisanceParameter("qcdmu_norm", "lnN")
-    qcdsig_norm = rl.NuisanceParameter("qcdsig_norm", "lnN")
-    st_norm = rl.NuisanceParameter("st_norm", "lnN")
-    ttMC_norm = rl.NuisanceParameter("tt_norm", "lnN")
-    vv_norm = rl.NuisanceParameter("vv_norm", "lnN")
-    wjets_norm = rl.NuisanceParameter("wjets_norm", "lnN")
-    zjets_norm = rl.NuisanceParameter("zjets_norm", "lnN")
 
     for recoilbin in range(nrecoil):
              

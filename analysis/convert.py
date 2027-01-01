@@ -58,7 +58,7 @@ if __name__ == '__main__':
                 commands = [command],
                 inputs   = [os.path.dirname(options.datacard)],
                 outputs  = [outfile],
-                memory   = 32000,
+                memory   = 8000,
                 cpus     = 1
             )
             continue

@@ -73,8 +73,8 @@ if __name__ == '__main__':
                             'python3 render.py --model '+modelname],
                 inputs   = ['render.py', 'libs/__init__.py', 'libs/condorlib.py', 'data/models/'+modelname+'.model'],
                 outputs  = ['datacards/'+modelname],
-                memory   = 8000,
-                cpus     = 16
+                memory   = 4000,
+                cpus     = 1
             )
             continue
         os.system('mkdir -p datacards/'+modelname)

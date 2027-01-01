@@ -118,11 +118,14 @@ def transfer(pd, site):
 # Custom samples (--custom): storage element and folders where they are looked for, as <folder>/<dataset>.
 # 2024: the private mono-W' signal production, in the lpcmetx group area at the LPC. Each mass point has
 # files in two folders: the jobs run with HTCondor at the LPC and the ones run with CRAB.
+# The points (200, 10), (200, 100) and (300, 10) were generated again with the s-channel W' only, in a third
+# folder: their files in the first two folders are left out with --skip.
 eos = "root://cmseos.fnal.gov/"
 custom = {}
 custom['2024'] = [
     '/store/user/lpcmetx/MonoWprime/2024',
     '/store/user/lpcmetx/MonoWprime/2024_crab',
+    '/store/user/lpcmetx/MonoWprime/2024_schannel_crab',
 ]
 
 if options.year not in campaigns:

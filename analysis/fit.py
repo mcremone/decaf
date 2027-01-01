@@ -1,5 +1,6 @@
 #!/usr/bin/env python
 import os
+from libs import condorlib
 from optparse import OptionParser
 
 if __name__ == '__main__':
@@ -8,6 +9,7 @@ if __name__ == '__main__':
     parser.add_option('-M', '--method', help='method', dest='method')
     parser.add_option('-n', '--name', help='name', dest='name', default='')
     parser.add_option('-a', '--arguments', help='arguments', dest='arguments')
+    parser.add_option('-c', '--condor', help='one HTCondor job per fit, instead of fitting here', action='store_true', dest='condor')
     (options, args) = parser.parse_args()
     
     command='combine -M '+options.method
@@ -48,7 +50,18 @@ if __name__ == '__main__':
                             '-n _'+workspace.replace('.root','')+'_'+tag)
                 
     for command in commands:
-        os.system(command)
+        workspace=command.split('-d ')[1].split(' ')[0]
         folder='results/'+command.split('-n ')[1].split(' ')[0].split('_',1)[1]
+        if options.condor:
+            condorlib.submit(
+                name     = 'fit_'+folder.split('/')[-1],
+                commands = [command, 'mkdir -p '+folder, 'mv *'+tag+'* '+folder],
+                inputs   = [workspace],
+                outputs  = [folder],
+                memory   = 8000,
+                cpus     = 1
+            )
+            continue
+        os.system(command)
         os.system('mkdir -p '+folder)
         os.system('mv *'+tag+'* '+folder)

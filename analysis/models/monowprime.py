@@ -771,19 +771,7 @@ if __name__ == "__main__":
     # with the same mass range.
     ###
 
-    categories = ["boosted", "resolved"]
-    if options.category:
-        categories = [options.category]
-
-    nrecoil = len(recoil_binning) - 1
-    recoilbins = range(nrecoil)
-    if options.recoil:
-        recoilbins = [int(options.recoil)]
-
     low, high = [float(edge) for edge in mass.split("to")]
-    for category in categories:
-        if low not in mass_binning[category] or high not in mass_binning[category]:
-            raise ValueError("The mass range " + mass + " does not start and end at bin edges of the " + category + " category: " + str(mass_binning[category]))
 
     ###
     # Reload and remap histograms 
@@ -883,10 +871,16 @@ if __name__ == "__main__":
     ###
 
     model_dict = {}
+    nrecoil = len(recoil_binning) - 1
 
-    for recoilbin in recoilbins:
+    for recoilbin in range(nrecoil):
+        if options.recoil not in str(recoilbin): continue
              
-        for category in categories:
+        for category in ["boosted", "resolved"]:
+            if options.category not in category: continue
+
+            if low not in mass_binning[category] or high not in mass_binning[category]:
+                raise ValueError("The mass range " + mass + " does not start and end at bin edges of the " + category + " category: " + str(mass_binning[category]))
 
             # ttbar from simulation in the upper part of a split mass range (see above)
             isttMC = (low != 150.)

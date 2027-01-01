@@ -20,9 +20,18 @@ rl.ParametericSample.PreferRooParametricHist = False
 # Bins of the reconstructed W' mass used in the fit, one set per category. The template of the processor has 50 GeV
 # bins from 150 GeV to 1 TeV and 250 GeV bins up to 3.25 TeV: every edge here must be one of its edges.
 # Provisional values, from the simulated ttbar yields in the control regions after the m_lb requirement.
+# Bins in mWprime of the fit: one list per category and recoil bin
 mass_binning = {
-    "resolved": [150., 200., 250., 300., 350., 400., 450., 500., 600., 800., 1000., 1500., 3250.],
-    "boosted":  [150., 300., 450., 600., 800., 1000., 1500., 3250.],
+    "resolved": [
+        [150., 200., 250., 300., 350., 400., 450., 500., 550., 600., 700., 800., 900., 3250.],
+        [150., 200., 250., 300., 350., 400., 450., 500., 600., 800., 1000., 1500., 3250.],   # provisional
+        [150., 200., 250., 300., 350., 400., 450., 500., 600., 800., 1000., 1500., 3250.],   # provisional
+    ],
+    "boosted": [
+        [150., 200., 250., 300., 350., 400., 450., 500., 550., 600., 650., 700., 750., 800., 900., 1000., 1250., 1500., 3250.],
+        [150., 300., 450., 600., 800., 1000., 1500., 3250.],   # provisional
+        [150., 300., 450., 600., 800., 1000., 1500., 3250.],   # provisional
+    ],
 }
 recoil_binning = [250., 310., 370., 3000.]
 
@@ -35,7 +44,7 @@ category_map = {"boosted": 1, "resolved": 0}
 def template(dictionary, process, systematic, recoil, region, category, mass, min_value=1e-5, read_sumw2=False):
     # Bins of the fit: the ones of the category, inside the mass range of the model
     low, high = [float(edge) for edge in mass.split("to")]
-    binning = [edge for edge in mass_binning[category] if low <= edge <= high]
+    binning = [edge for edge in mass_binning[category][recoil] if low <= edge <= high]
     # The histogram of the processor, restricted to the mass range and with its bins summed into the ones of the fit
     histogram = dictionary[region][process][{"mWprime": slice(hist.loc(low), hist.loc(high), hist.rebin(edges=binning))}]
     nominal = histogram[{"systematic": "nominal"}].values().copy()
@@ -879,8 +888,8 @@ if __name__ == "__main__":
         for category in ["boosted", "resolved"]:
             if options.category not in category: continue
 
-            if low not in mass_binning[category] or high not in mass_binning[category]:
-                raise ValueError("The mass range " + mass + " does not start and end at bin edges of the " + category + " category: " + str(mass_binning[category]))
+            if low not in mass_binning[category][recoilbin] or high not in mass_binning[category][recoilbin]:
+                raise ValueError("The mass range " + mass + " does not start and end at bin edges of the " + category + " category in recoil bin " + str(recoilbin) + ": " + str(mass_binning[category][recoilbin]))
 
             # ttbar from simulation in the upper part of a split mass range (see above)
             isttMC = (low != 150.)

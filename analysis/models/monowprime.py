@@ -226,17 +226,6 @@ def addVJetsSyst(dictionary, recoil, process, region, templ, category):
         systUp = systUp.sum()
         templ.setParamEffect(syst, systUp)
     addSyst(dictionary, recoil, process, region, templ, category, nlo_ewk, "nlo_ewk")
-    #addSyst(dictionary, recoil, process, region, templ, category, ew1, "ew1")
-    #addSyst(dictionary, recoil, process, region, templ, category, ew2W, "ew2W")
-    #addSyst(dictionary, recoil, process, region, templ, category, ew2Z, "ew2Z")
-    #addSyst(dictionary, recoil, process, region, templ, category, ew3W, "ew3W")
-    #addSyst(dictionary, recoil, process, region, templ, category, ew3Z, "ew3Z")
-    #addSyst(dictionary, recoil, process, region, templ, category, mix, "mix")
-    #addSyst(dictionary, recoil, process, region, templ, category, qcd1, "qcd1")
-    #addSyst(dictionary, recoil, process, region, templ, category, qcd2, "qcd2")
-    #addSyst(dictionary, recoil, process, region, templ, category, qcd3, "qcd3")
-    #addSyst(dictionary, recoil, process, region, templ, category, muF, "muF")
-    #addSyst(dictionary, recoil, process, region, templ, category, muR, "muR")
 
 # Luminosity: one lnN per year.
 # 2024: 1.6%, preliminary (CMS-DP-2026-003). 2025: 5%, preliminary, uncorrelated with the previous years.
@@ -316,16 +305,10 @@ def addWjetsNormSyst(templ):
 
 #For Claude: I believe that we can add these ones at the bottom together with other lnN uncertainties, but we need to check
 def addMETTrigSyst(templ, year):
-    if '2016' in year:
-        templ.setParamEffect(trig_met, 1.02)
-    else:
-        templ.setParamEffect(trig_met, 1.01)
+    templ.setParamEffect(trig_met, 1.01)
 
 def addEleIDSyst(templ, year):
-    if '2016' in year:
-        templ.setParamEffect(id_e, 1.02)
-    else:
-        templ.setParamEffect(id_e, 1.03)
+    templ.setParamEffect(id_e, 1.03)
 
 
     
@@ -833,12 +816,10 @@ if __name__ == "__main__":
     pu = rl.NuisanceParameter("pu" + year, "lnN")
     id_e = rl.NuisanceParameter("id_e" + year, "lnN")
     id_mu = rl.NuisanceParameter("id_mu" + year, "lnN")
-    id_pho = rl.NuisanceParameter("id_pho" + year, "lnN")
     reco_e = rl.NuisanceParameter("reco_e" + year, "lnN")
     iso_mu = rl.NuisanceParameter("iso_mu" + year, "lnN")
     trig_e = rl.NuisanceParameter("trig_e" + year, "lnN")
     trig_met = rl.NuisanceParameter("trig_met" + year, "lnN")
-    trig_pho = rl.NuisanceParameter("trig_pho" + year, "lnN")
     veto_tau = rl.NuisanceParameter("veto_tau" + year, "lnN")
     jes = rl.NuisanceParameter("jes" + year, "shape")
     jer = rl.NuisanceParameter("jer" + year, "shape")
@@ -856,22 +837,8 @@ if __name__ == "__main__":
     btagSFlight_correlated = rl.NuisanceParameter("btagSFlight_correlated", "shape")  # AK4 btag
     btagSFlight = rl.NuisanceParameter("btagSFlight_" + year, "shape")  # AK4 btag 
     nlo_ewk = rl.NuisanceParameter("nlo_ewk", "lnN")
-    ew1 = rl.NuisanceParameter("ew1", "lnN")
-    #ew2G = rl.NuisanceParameter("ew2G", "lnN")
-    ew2W = rl.NuisanceParameter("ew2W", "lnN")
-    ew2Z = rl.NuisanceParameter("ew2Z", "lnN")
-    #ew3G = rl.NuisanceParameter("ew3G", "lnN")
-    ew3W = rl.NuisanceParameter("ew3W", "lnN")
-    ew3Z = rl.NuisanceParameter("ew3Z", "lnN")
-    mix = rl.NuisanceParameter("mix", "lnN")
-    #muF = rl.NuisanceParameter("muF", "lnN")
-    #muR = rl.NuisanceParameter("muR", "lnN")
-    qcd1 = rl.NuisanceParameter("qcd1", "lnN")
-    qcd2 = rl.NuisanceParameter("qcd2", "lnN")
-    qcd3 = rl.NuisanceParameter("qcd3", "lnN")
     toptag = rl.NuisanceParameter("toptag_" + year, "shape") # For Claude: here we are waiting for the scale factor from JME. Is it AK8 pT dependent? If not this becomes a lnN
     # Cross section uncertainties: one parameter per process, the same in the boosted and resolved categories and in every year
-    qcdpho_norm = rl.NuisanceParameter("qcdpho_norm", "lnN")
     qcde_norm = rl.NuisanceParameter("qcde_norm", "lnN")
     qcdmu_norm = rl.NuisanceParameter("qcdmu_norm", "lnN")
     qcdsig_norm = rl.NuisanceParameter("qcdsig_norm", "lnN")

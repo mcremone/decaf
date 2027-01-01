@@ -16,32 +16,45 @@ from scipy import stats
 
 rl.ParametericSample.PreferRooParametricHist = False
 
-#For Claude: mass and recoil binning need updating. Based in the plots you made we need separate mass binning for boosted and resolved
-mass_binning = [150., 200., 250., 300., 350., 400., 450., 500., 550., 600., 650., 700., 750., 800., 850., 900., 950., 1000., 1250., 1500., 1750., 2000., 2250., 2500., 2750., 3000., 3250.]
+# Bins of the reconstructed W' mass used in the fit, one set per category. The template of the processor has 50 GeV
+# bins from 150 GeV to 1 TeV and 250 GeV bins up to 3.25 TeV: every edge here must be one of its edges.
+# Provisional values, from the simulated ttbar yields in the control regions after the m_lb requirement.
+mass_binning = {
+    "resolved": [150., 200., 250., 300., 350., 400., 450., 500., 600., 800., 1000., 1500., 3250.],
+    "boosted":  [150., 300., 450., 600., 800., 1000., 1500., 3250.],
+}
 recoil_binning = [250., 310., 370., 3000.]
 
 #For Claude: to check if the category map is correct
 category_map = {"boosted": 1, "resolved": 0}
 
-#For Claude: the `template` function needs updating. This one used to work with old coffea histograms. That being said the functionality should stay the same
+# Template of one process in one recoil bin and category, in the bins of the fit.
+#   mass: range of the model, "<low>to<high>" in GeV; the bins of the category inside this range are used
+# For "nominal" and "data" the first element is the yield per bin; for a variation it is the ratio to the nominal.
 def template(dictionary, process, systematic, recoil, region, category, mass, min_value=1e-5, read_sumw2=False):
     histogram = dictionary[region][process]
-    nominal = histogram[{"systematic": "nominal"}].values().copy()
-    sumw2 = histogram[{"systematic": "nominal"}].variances().copy()
-    nominal=nominal[recoil, :, category_map[category]]
-    sumw2=sumw2[recoil, :, category_map[category]]
+    # Bins of the fit: the ones of the category, inside the mass range of the model
+    low, high = [float(edge) for edge in mass.split("to")]
+    binning = np.array([edge for edge in mass_binning[category] if low <= edge <= high])
+    # Position of each edge of the fit among the edges of the template of the processor
+    first = np.searchsorted(histogram.axes["mWprime"].edges, binning)
+    nominal = histogram[{"systematic": "nominal"}].values()[recoil, :, category_map[category]]
+    sumw2 = histogram[{"systematic": "nominal"}].variances()[recoil, :, category_map[category]]
+    # Sum of the bins of the processor inside each bin of the fit
+    nominal = np.add.reduceat(nominal[:first[-1]], first[:-1])
+    sumw2 = np.add.reduceat(sumw2[:first[-1]], first[:-1])
     zerobins = nominal <= 0.
     output = nominal
     if "data" not in systematic:
         output[zerobins] = min_value
         sumw2[zerobins] = 0.
     if "nominal" not in systematic and "data" not in systematic:
-        output = histogram[{"systematic": systematic}].values().copy()[recoil, :, category_map[category]]
+        output = histogram[{"systematic": systematic}].values()[recoil, :, category_map[category]]
+        output = np.add.reduceat(output[:first[-1]], first[:-1])
         output[zerobins] = 1.
         output[~zerobins] /= nominal[~zerobins]
         output[~zerobins] = np.maximum(output[~zerobins], 1e-5)
         output[np.isnan(output)] = 1.
-    binning = histogram.axes["mWprime"].edges
     if read_sumw2:
         return (output, binning, 'mWprime'+mass, sumw2)
     return (output, binning, 'mWprime'+mass)
@@ -735,7 +748,9 @@ if __name__ == "__main__":
         os.mkdir("data/models")
     parser = OptionParser()
     parser.add_option("-y", "--year", help="year", dest="year", default="2024")
-    parser.add_option("-m", "--mass", help="mass", dest="mass", default="150to3250")
+    parser.add_option("-m", "--mass", help="mass range of the model, <low>to<high> in GeV; a range that does not start at 150 takes ttbar from simulation", dest="mass", default="150to3250")
+    parser.add_option("-c", "--category", help="resolved or boosted; both if not given", dest="category", default="")
+    parser.add_option("-r", "--recoil", help="index of the recoil bin (0, 1, 2); all if not given", dest="recoil", default="")
     parser.add_option("-f", "--fakedata", help="replace data to sum of backgrounds", action="store_true", dest="fakedata")
     (options, args) = parser.parse_args()
     year = options.year
@@ -749,23 +764,28 @@ if __name__ == "__main__":
     ###
     
     ###
-    # Split mass range
-    # For Claude: we will most likely do not need this. It is indended to split the mass range in two, one half has the data-driven ttbar, 
-    # one half it MC-driven. This is done because in bins where ttbar is small or zero, the tranfer factor technique fails.
+    # Mass range, categories and recoil bins of this run
+    # The mass range can be split in two: the lower part, which starts at 150 GeV, has the data-driven ttbar; the upper
+    # part takes ttbar from simulation, since the control regions have too few ttbar events there for the transfer
+    # factors. The split can differ by category and by recoil bin: run once per category (--category) and per
+    # recoil bin (--recoil), each with its own --mass. Without these options every category and recoil bin is made,
+    # with the same mass range.
     ###
-        
-    if '150to' in mass:
-        cut = mass.split('150to')[1]
-        index = mass_binning.index(int(cut))
-        mass_binning = mass_binning[:(index+1)]
-        nmass = len(mass_binning) - 1
-    if 'to3250' in mass:
-        nmass = len(mass_binning) - 1
-        cut = mass.split('to3250')[0]
-        index = mass_binning.index(int(cut))
-        mass_binning = mass_binning[index:]
-        nmass = nmass - (len(mass_binning) - 1)
-        
+
+    categories = ["boosted", "resolved"]
+    if options.category:
+        categories = [options.category]
+
+    nrecoil = len(recoil_binning) - 1
+    recoilbins = range(nrecoil)
+    if options.recoil:
+        recoilbins = [int(options.recoil)]
+
+    low, high = [float(edge) for edge in mass.split("to")]
+    for category in categories:
+        if low not in mass_binning[category] or high not in mass_binning[category]:
+            raise ValueError("The mass range " + mass + " does not start and end at bin edges of the " + category + " category: " + str(mass_binning[category]))
+
     ###
     # Reload and remap histograms 
     ###
@@ -864,14 +884,13 @@ if __name__ == "__main__":
     ###
 
     model_dict = {}
-    nrecoil = len(recoil_binning) - 1
 
-    for recoilbin in range(nrecoil):
+    for recoilbin in recoilbins:
              
-        for category in ["boosted", "resolved"]:
+        for category in categories:
 
-            # For Claude: if we want to keep the mass splitting option we should update the conditions
-            isttMC = ('150to' in mass and not 'to3250' in mass)
+            # ttbar from simulation in the upper part of a split mass range (see above)
+            isttMC = (low != 150.)
             
             with open(
                     "data/models/"

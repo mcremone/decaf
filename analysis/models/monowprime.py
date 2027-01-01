@@ -289,22 +289,22 @@ def addJESSyst(dictionary, recoil, process, region, templ, category, mass):
 # The nuisances are arguments: one set for the processes taken from simulation, correlated among them, and a
 # separate set for the signal.
 # A sample generated without the weights of a variation (diboson from Pythia alone has no scale and PDF weights)
-# has an empty varied template: no effect is set for it.
+# has no such variation in its histogram: no effect is set for it.
 def addTheorySyst(dictionary, recoil, process, region, templ, category, mass, scale, isr, fsr, pdf):
     histogram = dictionary[region][process]
-    if histogram[{"systematic": "scaleUp"}].values().sum() > 0:
+    if "scaleUp" in histogram.axes["systematic"]:
         scaleUp = template(dictionary, process, "scaleUp", recoil, region, category, mass)[0]
         scaleDown = template(dictionary, process, "scaleDown", recoil, region, category, mass)[0]
         templ.setParamEffect(scale, scaleUp, scaleDown)
-    if histogram[{"systematic": "ISRUp"}].values().sum() > 0:
+    if "ISRUp" in histogram.axes["systematic"]:
         isrUp = template(dictionary, process, "ISRUp", recoil, region, category, mass)[0]
         isrDown = template(dictionary, process, "ISRDown", recoil, region, category, mass)[0]
         templ.setParamEffect(isr, isrUp, isrDown)
-    if histogram[{"systematic": "FSRUp"}].values().sum() > 0:
+    if "FSRUp" in histogram.axes["systematic"]:
         fsrUp = template(dictionary, process, "FSRUp", recoil, region, category, mass)[0]
         fsrDown = template(dictionary, process, "FSRDown", recoil, region, category, mass)[0]
         templ.setParamEffect(fsr, fsrUp, fsrDown)
-    if histogram[{"systematic": "pdfUp"}].values().sum() > 0:
+    if "pdfUp" in histogram.axes["systematic"]:
         pdfUp = template(dictionary, process, "pdfUp", recoil, region, category, mass)[0]
         pdfDown = template(dictionary, process, "pdfDown", recoil, region, category, mass)[0]
         templ.setParamEffect(pdf, pdfUp, pdfDown)

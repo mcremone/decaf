@@ -94,9 +94,12 @@ processes =    {
     # width of the W'. The cards fix the W' width at 2.08 GeV for every mass, and MadGraph normalises the decay
     # W' -> t b to the width in the card; the factor puts the total width computed by MadGraph in its place
     # (two-body decays; from 1.38 GeV at 200 GeV to 32.6 GeV at 3 TeV, the same for the three dark Higgs masses).
-    'wprimedm_MWp200_MHd10_'    :('wprimedm_MWp200_MHd10',    'MC', 0.00275),
-    'wprimedm_MWp200_MHd100_'   :('wprimedm_MWp200_MHd100',   'MC', 0.002149),
-    'wprimedm_MWp300_MHd10_'    :('wprimedm_MWp300_MHd10',    'MC', 0.002824),
+    # The points (200, 10), (200, 100) and (300, 10) were generated again with the s-channel W' only, as in the paper
+    # (p p > w2 > w2 h02): with all diagrams, 76%, 76% and 8% of their cross section is not s-channel W'.
+    # Their values are the ones of the s-channel gridpacks. At the other 35 points the two agree within 1%.
+    'wprimedm_MWp200_MHd10_'    :('wprimedm_MWp200_MHd10',    'MC', 0.0005986),
+    'wprimedm_MWp200_MHd100_'   :('wprimedm_MWp200_MHd100',   'MC', 0.0004586),
+    'wprimedm_MWp300_MHd10_'    :('wprimedm_MWp300_MHd10',    'MC', 0.002478),
     'wprimedm_MWp300_MHd100_'   :('wprimedm_MWp300_MHd100',   'MC', 0.001933),
     'wprimedm_MWp300_MHd250_'   :('wprimedm_MWp300_MHd250',   'MC', 0.0007646),
     'wprimedm_MWp400_MHd10_'    :('wprimedm_MWp400_MHd10',    'MC', 0.002547),

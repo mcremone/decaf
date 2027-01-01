@@ -1,5 +1,6 @@
 #!/usr/bin/env python
 import os
+from libs import condorlib
 from optparse import OptionParser
 
 if __name__ == '__main__':
@@ -8,6 +9,7 @@ if __name__ == '__main__':
     parser.add_option('-o', '--outfile', help='outfile', dest='outfile')
     parser.add_option('-m', '--maps', help='maps', dest='maps')
     parser.add_option('-a', '--arguments', help='arguments', dest='arguments', default='')
+    parser.add_option('-c', '--condor', help='one HTCondor job per workspace, instead of converting here', action='store_true', dest='condor')
     (options, args) = parser.parse_args()
     
     command = 'text2workspace.py '+options.datacard
@@ -49,4 +51,15 @@ if __name__ == '__main__':
 
     for command in commands:
         #print(command)
+        if options.condor:
+            outfile = command.split(' -o ')[1].split(' ')[0]
+            condorlib.submit(
+                name     = 'convert_'+outfile.split('/')[-1].replace('.root',''),
+                commands = [command],
+                inputs   = [os.path.dirname(options.datacard)],
+                outputs  = [outfile],
+                memory   = 32000,
+                cpus     = 1
+            )
+            continue
         os.system(command)

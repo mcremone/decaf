@@ -285,31 +285,32 @@ def addJESSyst(dictionary, recoil, process, region, templ, category, mass):
 # Theory variations: shape variations from the templates. Each varied template is normalised by macros/scale.py
 # with the sum of the generator weights of that variation: the effect on the total cross section is not included
 # (it is in the normalisation uncertainties), the effect on acceptance and shape is.
-# The nuisances are arguments: one set for the processes taken from simulation, correlated among them, and a
-# separate set for the signal.
+# The nuisance is an argument of each function: the calls for the processes taken from simulation all pass the same
+# one, which correlates them, and the calls for the signal pass a different one. The nuisances are defined once,
+# with their names, where all the others are (rhalphalib writes one datacard line per nuisance object, not per name).
 # Not every sample has every variation: diboson, generated with Pythia alone, has no scale and PDF weights, and
 # the privately produced signal has no PDF variation. The functions are called only where the variation exists.
 
 # Renormalisation and factorisation scales
-def addScaleSyst(dictionary, recoil, process, region, templ, category, mass, scale):
+def addScaleSyst(dictionary, recoil, process, region, templ, category, mass, nuisance):
     scaleUp = template(dictionary, process, "scaleUp", recoil, region, category, mass)[0]
     scaleDown = template(dictionary, process, "scaleDown", recoil, region, category, mass)[0]
-    templ.setParamEffect(scale, scaleUp, scaleDown)
+    templ.setParamEffect(nuisance, scaleUp, scaleDown)
 
 # Parton shower: initial- and final-state radiation
-def addPartonShowerSyst(dictionary, recoil, process, region, templ, category, mass, isr, fsr):
+def addPartonShowerSyst(dictionary, recoil, process, region, templ, category, mass, nuisance_isr, nuisance_fsr):
     isrUp = template(dictionary, process, "ISRUp", recoil, region, category, mass)[0]
     isrDown = template(dictionary, process, "ISRDown", recoil, region, category, mass)[0]
-    templ.setParamEffect(isr, isrUp, isrDown)
+    templ.setParamEffect(nuisance_isr, isrUp, isrDown)
     fsrUp = template(dictionary, process, "FSRUp", recoil, region, category, mass)[0]
     fsrDown = template(dictionary, process, "FSRDown", recoil, region, category, mass)[0]
-    templ.setParamEffect(fsr, fsrUp, fsrDown)
+    templ.setParamEffect(nuisance_fsr, fsrUp, fsrDown)
 
 # PDF and alpha_S
-def addPDFSyst(dictionary, recoil, process, region, templ, category, mass, pdf):
+def addPDFSyst(dictionary, recoil, process, region, templ, category, mass, nuisance):
     pdfUp = template(dictionary, process, "pdfUp", recoil, region, category, mass)[0]
     pdfDown = template(dictionary, process, "pdfDown", recoil, region, category, mass)[0]
-    templ.setParamEffect(pdf, pdfUp, pdfDown)
+    templ.setParamEffect(nuisance, pdfUp, pdfDown)
 
 #For Claude: all the 'Norm' uncertainties are uncertainties in the cross sections. Let's update using mono-jet numbers.
 def addSingleTopNormSyst(templ):

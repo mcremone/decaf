@@ -41,7 +41,7 @@ if __name__ == '__main__':
     
     commands=[]
     if options.maps: 
-        if 'SIGNAL:' in options.maps:
+        if 'SIGNAL' in options.maps:
             for signal in signals:
                 commands.append(add_maps(command, options.maps.replace('SIGNAL',signal))+' -o '+options.outfile.replace('SIGNAL',signal)+' '+options.arguments)
         else:

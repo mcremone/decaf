@@ -60,6 +60,20 @@ xsec = {
     "wprimedm_MWp3000_MHd250": 4.145e-06,
 }
 
+###
+# Flat correction to the signal cross sections, one per dark Higgs mass, applied on top of xsec when scaling.
+# Computed at 13 TeV with the process, run card and parton densities of the paper (arXiv:2311.13578), the
+# width-corrected cross sections are on average 0.717 (mHd = 100 GeV, 9 points, 0.70-0.74) and 0.714
+# (mHd = 250 GeV, 9 points, 0.70-0.73) of the ones of the paper, the same at every W' mass, and 1.03
+# (mHd = 10 GeV, 9 points, 0.96-1.12) with a dependence on the W' mass. The origin of the difference at 100 and 250 GeV
+# is not understood: the correction brings those cross sections to the ones of the paper.
+###
+xsec_correction = {
+    "MHd10":  1.,
+    "MHd100": 1/0.717,
+    "MHd250": 1/0.714,
+}
+
 def scale(folder):
 
     ###
@@ -165,8 +179,10 @@ def scale(folder):
                 except:
                     sig_hists[key][process]=hists[key][dataset].copy()
         for signal in sig_hists[key].keys():
-            print('Scaling '+signal+' by xsec '+str(xsec[signal]))
-            sig_hists[key][signal] *= xsec[signal]
+            # signal is wprimedm_MWp<W' mass>_MHd<dark Higgs mass>: its last part selects the correction
+            correction = xsec_correction[signal.split('_')[-1]]
+            print('Scaling '+signal+' by xsec '+str(xsec[signal])+' and correction '+str(correction))
+            sig_hists[key][signal] *= xsec[signal]*correction
         
     print('Histograms grouped')
 

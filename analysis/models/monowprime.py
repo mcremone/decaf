@@ -6,6 +6,7 @@ import sys
 import os
 import rhalphalib as rl
 import numpy as np
+import hist
 import pickle
 import gzip
 import json
@@ -32,29 +33,27 @@ category_map = {"boosted": 1, "resolved": 0}
 #   mass: range of the model, "<low>to<high>" in GeV; the bins of the category inside this range are used
 # For "nominal" and "data" the first element is the yield per bin; for a variation it is the ratio to the nominal.
 def template(dictionary, process, systematic, recoil, region, category, mass, min_value=1e-5, read_sumw2=False):
-    histogram = dictionary[region][process]
     # Bins of the fit: the ones of the category, inside the mass range of the model
     low, high = [float(edge) for edge in mass.split("to")]
-    binning = np.array([edge for edge in mass_binning[category] if low <= edge <= high])
-    # Position of each edge of the fit among the edges of the template of the processor
-    first = np.searchsorted(histogram.axes["mWprime"].edges, binning)
-    nominal = histogram[{"systematic": "nominal"}].values()[recoil, :, category_map[category]]
-    sumw2 = histogram[{"systematic": "nominal"}].variances()[recoil, :, category_map[category]]
-    # Sum of the bins of the processor inside each bin of the fit
-    nominal = np.add.reduceat(nominal[:first[-1]], first[:-1])
-    sumw2 = np.add.reduceat(sumw2[:first[-1]], first[:-1])
+    binning = [edge for edge in mass_binning[category] if low <= edge <= high]
+    # The histogram of the processor, restricted to the mass range and with its bins summed into the ones of the fit
+    histogram = dictionary[region][process][{"mWprime": slice(hist.loc(low), hist.loc(high), hist.rebin(edges=binning))}]
+    nominal = histogram[{"systematic": "nominal"}].values().copy()
+    sumw2 = histogram[{"systematic": "nominal"}].variances().copy()
+    nominal=nominal[recoil, :, category_map[category]]
+    sumw2=sumw2[recoil, :, category_map[category]]
     zerobins = nominal <= 0.
     output = nominal
     if "data" not in systematic:
         output[zerobins] = min_value
         sumw2[zerobins] = 0.
     if "nominal" not in systematic and "data" not in systematic:
-        output = histogram[{"systematic": systematic}].values()[recoil, :, category_map[category]]
-        output = np.add.reduceat(output[:first[-1]], first[:-1])
+        output = histogram[{"systematic": systematic}].values().copy()[recoil, :, category_map[category]]
         output[zerobins] = 1.
         output[~zerobins] /= nominal[~zerobins]
         output[~zerobins] = np.maximum(output[~zerobins], 1e-5)
         output[np.isnan(output)] = 1.
+    binning = histogram.axes["mWprime"].edges
     if read_sumw2:
         return (output, binning, 'mWprime'+mass, sumw2)
     return (output, binning, 'mWprime'+mass)

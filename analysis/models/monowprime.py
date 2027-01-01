@@ -282,6 +282,33 @@ def addJESSyst(dictionary, recoil, process, region, templ, category, mass):
     uesDown = template(dictionary, process, "UESDown", recoil, region, category, mass)[0]
     templ.setParamEffect(ues, uesUp, uesDown)
 
+# Theory variations: renormalisation and factorisation scales, initial- and final-state radiation, PDF and alpha_S.
+# Shape variations from the templates. Each varied template is normalised by macros/scale.py with the sum of the
+# generator weights of that variation: the effect on the total cross section is not included (it is in the
+# normalisation uncertainties), the effect on acceptance and shape is.
+# The nuisances are arguments: one set for the processes taken from simulation, correlated among them, and a
+# separate set for the signal.
+# A sample generated without the weights of a variation (diboson from Pythia alone has no scale and PDF weights)
+# has an empty varied template: no effect is set for it.
+def addTheorySyst(dictionary, recoil, process, region, templ, category, mass, scale, isr, fsr, pdf):
+    histogram = dictionary[region][process]
+    if histogram[{"systematic": "scaleUp"}].values().sum() > 0:
+        scaleUp = template(dictionary, process, "scaleUp", recoil, region, category, mass)[0]
+        scaleDown = template(dictionary, process, "scaleDown", recoil, region, category, mass)[0]
+        templ.setParamEffect(scale, scaleUp, scaleDown)
+    if histogram[{"systematic": "ISRUp"}].values().sum() > 0:
+        isrUp = template(dictionary, process, "ISRUp", recoil, region, category, mass)[0]
+        isrDown = template(dictionary, process, "ISRDown", recoil, region, category, mass)[0]
+        templ.setParamEffect(isr, isrUp, isrDown)
+    if histogram[{"systematic": "FSRUp"}].values().sum() > 0:
+        fsrUp = template(dictionary, process, "FSRUp", recoil, region, category, mass)[0]
+        fsrDown = template(dictionary, process, "FSRDown", recoil, region, category, mass)[0]
+        templ.setParamEffect(fsr, fsrUp, fsrDown)
+    if histogram[{"systematic": "pdfUp"}].values().sum() > 0:
+        pdfUp = template(dictionary, process, "pdfUp", recoil, region, category, mass)[0]
+        pdfDown = template(dictionary, process, "pdfDown", recoil, region, category, mass)[0]
+        templ.setParamEffect(pdf, pdfUp, pdfDown)
+
 #For Claude: all the 'Norm' uncertainties are uncertainties in the cross sections. Let's update using mono-jet numbers.
 def addSingleTopNormSyst(templ):
     templ.setParamEffect(st_norm, 1.1)
@@ -350,6 +377,7 @@ def model(year, mass, recoil, category):
         addLumiSyst(sr_tt, year)
         addPileupSyst(sr_tt)
         addJESSyst(background, recoil, "TT", "sr", sr_tt, category, mass)
+        addTheorySyst(background, recoil, "TT", "sr", sr_tt, category, mass, scale, isr, fsr, pdf)
         addMETTrigSyst(sr_tt, year)
         sr_tt.setParamEffect(veto_tau, nveto_tau)
         addTTbarNormSyst(sr_tt)
@@ -361,6 +389,7 @@ def model(year, mass, recoil, category):
     addLumiSyst(sr_wjets, year)
     addPileupSyst(sr_wjets)
     addJESSyst(background, recoil, "W+jets", "sr", sr_wjets, category, mass)
+    addTheorySyst(background, recoil, "W+jets", "sr", sr_wjets, category, mass, scale, isr, fsr, pdf)
     addMETTrigSyst(sr_wjets, year)
     sr_wjets.setParamEffect(veto_tau, nveto_tau)
     addWjetsNormSyst(sr_wjets)
@@ -373,6 +402,7 @@ def model(year, mass, recoil, category):
     addLumiSyst(sr_zjets, year)
     addPileupSyst(sr_zjets)
     addJESSyst(background, recoil, "Z+jets", "sr", sr_zjets, category, mass)
+    addTheorySyst(background, recoil, "Z+jets", "sr", sr_zjets, category, mass, scale, isr, fsr, pdf)
     addMETTrigSyst(sr_zjets, year)
     sr_zjets.setParamEffect(veto_tau, nveto_tau)
     addDrellYanNormSyst(sr_zjets)
@@ -385,6 +415,7 @@ def model(year, mass, recoil, category):
     addLumiSyst(sr_st, year)
     addPileupSyst(sr_st)
     addJESSyst(background, recoil, "ST", "sr", sr_st, category, mass)
+    addTheorySyst(background, recoil, "ST", "sr", sr_st, category, mass, scale, isr, fsr, pdf)
     addMETTrigSyst(sr_st, year)
     sr_st.setParamEffect(veto_tau, nveto_tau)
     addSingleTopNormSyst(sr_st)
@@ -396,6 +427,7 @@ def model(year, mass, recoil, category):
     addLumiSyst(sr_vv, year)
     addPileupSyst(sr_vv)
     addJESSyst(background, recoil, "VV", "sr", sr_vv, category, mass)
+    addTheorySyst(background, recoil, "VV", "sr", sr_vv, category, mass, scale, isr, fsr, pdf)
     addMETTrigSyst(sr_vv, year)
     sr_vv.setParamEffect(veto_tau, nveto_tau)
     addDibosonNormSyst(sr_vv)
@@ -407,6 +439,7 @@ def model(year, mass, recoil, category):
     addLumiSyst(sr_qcd, year)
     addPileupSyst(sr_qcd)
     addJESSyst(background, recoil, "QCD", "sr", sr_qcd, category, mass)
+    addTheorySyst(background, recoil, "QCD", "sr", sr_qcd, category, mass, scale, isr, fsr, pdf)
     addMETTrigSyst(sr_qcd, year)
     sr_qcd.setParamEffect(veto_tau, nveto_tau)
     sr_qcd.setParamEffect(qcdsig_norm, nqcd_norm)
@@ -427,8 +460,6 @@ def model(year, mass, recoil, category):
         sr_ttTemplate = template(background, "TT", "nominal", recoil, "sr", category, mass, min_value=1., read_sumw2=True)
         sr_ttMC = rl.TemplateSample("sr" + model_id + "_ttMC",rl.Sample.BACKGROUND,sr_ttTemplate)
         addMETTrigSyst(sr_ttMC, year)
-        addBtagSyst(background, recoil, "TT", "sr", sr_ttMC, category, mass)
-        addJESSyst(background, recoil, "TT", "sr", sr_ttMC, category, mass)
         
         sr_ttObservable = rl.Observable("mWprime"+mass, sr_ttTemplate[1])
         sr_ttBinYields = np.array([rl.IndependentParameter(ch_name + "_tt_mu"+str(b), sr_ttTemplate[0][b], 1e-5, sr_ttTemplate[0].max()*2) for b in range(len(sr_ttTemplate[0]))])
@@ -446,6 +477,7 @@ def model(year, mass, recoil, category):
         addLumiSyst(sr_signal, year)
         addPileupSyst(sr_signal)
         addJESSyst(signal, recoil, str(s), "sr", sr_signal, category, mass)
+        addTheorySyst(signal, recoil, str(s), "sr", sr_signal, category, mass, scale_signal, isr_signal, fsr_signal, pdf_signal)
         addMETTrigSyst(sr_signal, year)
         sr_signal.setParamEffect(veto_tau, nveto_tau)
         addBtagSyst(signal, recoil, str(s), "sr", sr_signal, category, mass)
@@ -482,6 +514,7 @@ def model(year, mass, recoil, category):
         addLumiSyst(tmcr_tt, year)
         addPileupSyst(tmcr_tt)
         addJESSyst(background, recoil, "TT", "tmcr", tmcr_tt, category, mass)
+        addTheorySyst(background, recoil, "TT", "tmcr", tmcr_tt, category, mass, scale, isr, fsr, pdf)
         addMETTrigSyst(tmcr_tt, year)
         tmcr_tt.setParamEffect(veto_tau, nveto_tau)
         addTTbarNormSyst(tmcr_tt)
@@ -495,6 +528,7 @@ def model(year, mass, recoil, category):
     addLumiSyst(tmcr_wjets, year)
     addPileupSyst(tmcr_wjets)
     addJESSyst(background, recoil, "W+jets", "tmcr", tmcr_wjets, category, mass)
+    addTheorySyst(background, recoil, "W+jets", "tmcr", tmcr_wjets, category, mass, scale, isr, fsr, pdf)
     addMETTrigSyst(tmcr_wjets, year)
     tmcr_wjets.setParamEffect(veto_tau, nveto_tau)
     addWjetsNormSyst(tmcr_wjets)
@@ -509,6 +543,7 @@ def model(year, mass, recoil, category):
     addLumiSyst(tmcr_st, year)
     addPileupSyst(tmcr_st)
     addJESSyst(background, recoil, "ST", "tmcr", tmcr_st, category, mass)
+    addTheorySyst(background, recoil, "ST", "tmcr", tmcr_st, category, mass, scale, isr, fsr, pdf)
     addMETTrigSyst(tmcr_st, year)
     tmcr_st.setParamEffect(veto_tau, nveto_tau)
     addSingleTopNormSyst(tmcr_st)
@@ -522,6 +557,7 @@ def model(year, mass, recoil, category):
     addLumiSyst(tmcr_vv, year)
     addPileupSyst(tmcr_vv)
     addJESSyst(background, recoil, "VV", "tmcr", tmcr_vv, category, mass)
+    addTheorySyst(background, recoil, "VV", "tmcr", tmcr_vv, category, mass, scale, isr, fsr, pdf)
     addMETTrigSyst(tmcr_vv, year)
     tmcr_vv.setParamEffect(veto_tau, nveto_tau)
     addDibosonNormSyst(tmcr_vv)
@@ -535,6 +571,7 @@ def model(year, mass, recoil, category):
     addLumiSyst(tmcr_qcd, year)
     addPileupSyst(tmcr_qcd)
     addJESSyst(background, recoil, "QCD", "tmcr", tmcr_qcd, category, mass)
+    addTheorySyst(background, recoil, "QCD", "tmcr", tmcr_qcd, category, mass, scale, isr, fsr, pdf)
     addMETTrigSyst(tmcr_qcd, year)
     tmcr_qcd.setParamEffect(veto_tau, nveto_tau)
     tmcr_qcd.setParamEffect(qcdmu_norm, nqcd_norm)
@@ -553,8 +590,6 @@ def model(year, mass, recoil, category):
         addMETTrigSyst(tmcr_ttMC, year)
         tmcr_ttMC.setParamEffect(id_mu, nlepton)
         tmcr_ttMC.setParamEffect(iso_mu, nlepton)
-        addBtagSyst(background, recoil, "TT", "tmcr", tmcr_ttMC, category, mass)
-        addJESSyst(background, recoil, "TT", "tmcr", tmcr_ttMC, category, mass)
         
         tf, unc = makeTF(tmcr_ttMC, sr_ttMC)
         tmcr_tt = rl.TransferFactorSample(ch_name + "_tt", rl.Sample.BACKGROUND, tf, sr._samples[sr_tt.name], nominal_values=tmcr_ttMC._nominal, stat_unc=unc)
@@ -600,6 +635,7 @@ def model(year, mass, recoil, category):
         addLumiSyst(tecr_tt, year)
         addPileupSyst(tecr_tt)
         addJESSyst(background, recoil, "TT", "tecr", tecr_tt, category, mass)
+        addTheorySyst(background, recoil, "TT", "tecr", tecr_tt, category, mass, scale, isr, fsr, pdf)
         tecr_tt.setParamEffect(trig_e, ntrig_e)
         tecr_tt.setParamEffect(veto_tau, nveto_tau)
         addTTbarNormSyst(tecr_tt)
@@ -613,6 +649,7 @@ def model(year, mass, recoil, category):
     addLumiSyst(tecr_wjets, year)
     addPileupSyst(tecr_wjets)
     addJESSyst(background, recoil, "W+jets", "tecr", tecr_wjets, category, mass)
+    addTheorySyst(background, recoil, "W+jets", "tecr", tecr_wjets, category, mass, scale, isr, fsr, pdf)
     tecr_wjets.setParamEffect(trig_e, ntrig_e)
     tecr_wjets.setParamEffect(veto_tau, nveto_tau)
     addWjetsNormSyst(tecr_wjets)
@@ -627,6 +664,7 @@ def model(year, mass, recoil, category):
     addLumiSyst(tecr_st, year)
     addPileupSyst(tecr_st)
     addJESSyst(background, recoil, "ST", "tecr", tecr_st, category, mass)
+    addTheorySyst(background, recoil, "ST", "tecr", tecr_st, category, mass, scale, isr, fsr, pdf)
     tecr_st.setParamEffect(trig_e, ntrig_e)
     tecr_st.setParamEffect(veto_tau, nveto_tau)
     addSingleTopNormSyst(tecr_st)
@@ -640,6 +678,7 @@ def model(year, mass, recoil, category):
     addLumiSyst(tecr_vv, year)
     addPileupSyst(tecr_vv)
     addJESSyst(background, recoil, "VV", "tecr", tecr_vv, category, mass)
+    addTheorySyst(background, recoil, "VV", "tecr", tecr_vv, category, mass, scale, isr, fsr, pdf)
     tecr_vv.setParamEffect(trig_e, ntrig_e)
     tecr_vv.setParamEffect(veto_tau, nveto_tau)
     addDibosonNormSyst(tecr_vv)
@@ -653,6 +692,7 @@ def model(year, mass, recoil, category):
     addLumiSyst(tecr_qcd, year)
     addPileupSyst(tecr_qcd)
     addJESSyst(background, recoil, "QCD", "tecr", tecr_qcd, category, mass)
+    addTheorySyst(background, recoil, "QCD", "tecr", tecr_qcd, category, mass, scale, isr, fsr, pdf)
     tecr_qcd.setParamEffect(trig_e, ntrig_e)
     tecr_qcd.setParamEffect(veto_tau, nveto_tau)
     tecr_qcd.setParamEffect(qcde_norm, nqcd_norm)
@@ -671,8 +711,6 @@ def model(year, mass, recoil, category):
         tecr_ttMC.setParamEffect(trig_e, ntrig_e)
         addEleIDSyst(tecr_ttMC, year)
         tecr_ttMC.setParamEffect(reco_e, nlepton)
-        addBtagSyst(background, recoil, "TT", "tecr", tecr_ttMC, category, mass)
-        addJESSyst(background, recoil, "TT", "tecr", tecr_ttMC, category, mass)
     
         tf, unc = makeTF(tecr_ttMC, sr_ttMC)
         tecr_tt = rl.TransferFactorSample(ch_name + "_tt", rl.Sample.BACKGROUND, tf, sr._samples[sr_tt.name], nominal_values=tecr_ttMC._nominal, stat_unc=unc)
@@ -791,6 +829,15 @@ if __name__ == "__main__":
     jes = rl.NuisanceParameter("jes" + year, "shape")
     jer = rl.NuisanceParameter("jer" + year, "shape")
     ues = rl.NuisanceParameter("ues" + year, "shape")
+    # Theory variations: correlated among the processes taken from simulation and among the years; separate for the signal
+    scale = rl.NuisanceParameter("scale", "shape")
+    isr = rl.NuisanceParameter("isr", "shape")
+    fsr = rl.NuisanceParameter("fsr", "shape")
+    pdf = rl.NuisanceParameter("pdf", "shape")
+    scale_signal = rl.NuisanceParameter("scale_signal", "shape")
+    isr_signal = rl.NuisanceParameter("isr_signal", "shape")
+    fsr_signal = rl.NuisanceParameter("fsr_signal", "shape")
+    pdf_signal = rl.NuisanceParameter("pdf_signal", "shape")
     btagSFbc_correlated = rl.NuisanceParameter("btagSFbc_correlated", "shape")  # AK4 btag
     btagSFbc = rl.NuisanceParameter("btagSFbc_" + year, "shape")  # AK4 btag
     btagSFlight_correlated = rl.NuisanceParameter("btagSFlight_correlated", "shape")  # AK4 btag

@@ -52,6 +52,9 @@ if __name__ == '__main__':
     for command in commands:
         workspace=command.split('-d ')[1].split(' ')[0]
         folder='results/'+command.split('-n ')[1].split(' ')[0].split('_',1)[1]
+        # What Combine prints is also saved in a file, here and on HTCondor: its name has the tag in it,
+        # so it is moved to the results folder with the other outputs
+        command+=' 2>&1 | tee '+folder.split('/')[-1]+'.log'
         if options.condor:
             condorlib.submit(
                 name     = 'fit_'+folder.split('/')[-1],
